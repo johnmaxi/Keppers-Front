@@ -1,0 +1,41 @@
+rules_version = '2';
+
+// Reglas de Firebase Storage para Keepers.
+// Rutas usadas por la app: profiles/{uid}.jpg, cedulas/{uid}.{jpg|pdf},
+// comprobantes/{uid}_{timestamp}.jpg
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    function isImage() { return request.resource.contentType.matches('image/.*'); }
+    function isPdf()   { return request.resource.contentType == 'application/pdf'; }
+    function maxMB(n)  { return request.resource.size < n * 1024 * 1024; }
+
+    // Foto de perfil: pública para usuarios autenticados, solo el dueño escribe.
+    match /profiles/{file} {
+      allow read: if signedIn();
+      allow write: if signedIn() && file == request.auth.uid + '.jpg' && isImage() && maxMB(5);
+    }
+
+    // Cédula: dato sensible. Solo el dueño la sube y solo admin/dueño la leen.
+    match /cedulas/{file} {
+      allow read: if isAdmin() || (signedIn() && file.matches(request.auth.uid + '[.](jpg|pdf)'));
+      allow write: if signedIn() && file.matches(request.auth.uid + '[.](jpg|pdf)')
+        && (isImage() || isPdf()) && maxMB(10);
+    }
+
+    // Comprobantes de recarga: dueño sube, admin y dueño leen.
+    match /comprobantes/{file} {
+      allow read: if isAdmin() || (signedIn() && file.matches(request.auth.uid + '_.*'));
+      allow create: if signedIn() && file.matches(request.auth.uid + '_[0-9]+[.]jpg')
+        && isImage() && maxMB(10);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,144 @@
+rules_version = '2';
+
+// Reglas de Firestore para Keepers.
+//
+// Fase 1 (transición): compatibles con los flujos actuales de la app
+// (cliente escribe ofertas, saldo y estados) pero cierran los huecos graves:
+//   - nadie puede auto-asignarse rol "admin" ni auto-aprobarse como portero
+//   - el usuario no puede aumentar su propio saldo ni editar su rating
+//   - solo los participantes de un servicio ven su chat y GPS
+//   - un portero no confirmado solo puede tocar el array de ofertas
+// Fase 2: mover saldo, comisiones, aprobaciones y push a Cloud Functions
+// y endurecer estas reglas (ver docs/AUDITORIA.md).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ── Helpers ────────────────────────────────────────────────────────────
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(uid())); }
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(uid()))
+        && userDoc().data.role == 'admin';
+    }
+    function isApprovedGK() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(uid()))
+        && userDoc().data.role == 'goalkeeper'
+        && userDoc().data.registrationStatus == 'approved';
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function svc(id) { return get(/databases/$(database)/documents/services/$(id)).data; }
+    function isParticipant(id) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/services/$(id))
+        && (svc(id).playerId == uid() || svc(id).confirmedGkId == uid());
+    }
+
+    // ── users ──────────────────────────────────────────────────────────────
+    match /users/{userId} {
+      // TODO fase 2: mover cédula/banco/cuenta a users/{uid}/private/* y
+      // restringir esta lectura (hoy la app lee pushToken de otros usuarios).
+      allow read: if signedIn();
+
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.role in ['player', 'goalkeeper']
+        && request.resource.data.registrationStatus ==
+             (request.resource.data.role == 'goalkeeper' ? 'pending' : 'approved')
+        && request.resource.data.rating == 5
+        && request.resource.data.reviews == 0
+        && (!('saldo' in request.resource.data) || request.resource.data.saldo == 0);
+
+      allow update: if isAdmin()
+        || (signedIn() && uid() == userId
+            && !changed().hasAny(['role', 'registrationStatus', 'registrationNote',
+                                  'rating', 'reviews', 'createdAt', 'email'])
+            // El saldo solo puede bajar desde el cliente (comisión).
+            && (!changed().hasAny(['saldo'])
+                || request.resource.data.saldo is number
+                   && request.resource.data.saldo < resource.data.get('saldo', 0)));
+
+      allow delete: if isAdmin();
+    }
+
+    // ── services ───────────────────────────────────────────────────────────
+    match /services/{serviceId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.playerId == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.confirmedGkId == null
+        && request.resource.data.ofertas.size() == 0
+        && request.resource.data.total is number
+        && request.resource.data.total > 0;
+
+      allow update: if isAdmin()
+        // Dueño (jugador): no puede reasignar el servicio a otro jugador.
+        || (resource.data.playerId == uid()
+            && !changed().hasAny(['playerId', 'createdAt']))
+        // Portero confirmado: avanzar estado, confirmar pago y calificar.
+        || (resource.data.confirmedGkId == uid()
+            && changed().hasOnly(['status', 'startedAt', 'completedAt',
+                                  'gkPaymentConfirmed', 'playerRatingGiven',
+                                  'playerRatingComment', 'playerRatingTags'])
+            && request.resource.data.status in ['in_progress', 'completed', 'cancelled'])
+        // Cualquier portero aprobado: ofertar mientras está publicado.
+        || (isApprovedGK()
+            && resource.data.status == 'pending'
+            && changed().hasOnly(['ofertas']));
+
+      allow delete: if isAdmin();
+    }
+
+    // ── chats/{serviceId}/messages ─────────────────────────────────────────
+    match /chats/{serviceId}/messages/{msgId} {
+      allow read: if isParticipant(serviceId) || isAdmin();
+      allow create: if isParticipant(serviceId)
+        && request.resource.data.senderId == uid()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000;
+      allow update, delete: if false;
+    }
+
+    // ── gpsTracking/{serviceId} ────────────────────────────────────────────
+    match /gpsTracking/{serviceId} {
+      allow read: if isParticipant(serviceId) || isAdmin();
+      allow write: if signedIn()
+        && exists(/databases/$(database)/documents/services/$(serviceId))
+        && svc(serviceId).confirmedGkId == uid()
+        && (!('gkId' in request.resource.data) || request.resource.data.gkId == uid());
+    }
+
+    // ── recargas ───────────────────────────────────────────────────────────
+    match /recargas/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == uid());
+      allow create: if signedIn()
+        && request.resource.data.userId == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 10000
+        && request.resource.data.amount <= 5000000;
+      allow update, delete: if isAdmin();
+    }
+
+    // ── walletMovements ────────────────────────────────────────────────────
+    match /walletMovements/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == uid());
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.userId == uid()
+            && request.resource.data.type == 'comision'
+            && request.resource.data.amount < 0);
+      allow update, delete: if false;
+    }
+
+    // Todo lo demás, cerrado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

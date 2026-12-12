@@ -661,7 +661,7 @@ export default function PlayerDashboard() {
                             </Text>
                           )}
                           {(off.mensaje || off.counterMsg) && (
-                            <Text style={styles.offerMsg}>"{off.counterMsg || off.mensaje}"</Text>
+                            <Text style={styles.offerMsg}>“{off.counterMsg || off.mensaje}”</Text>
                           )}
                           <View style={styles.offerBtns}>
                             <TouchableOpacity style={styles.btnAccept} onPress={() => acceptOffer(svc.id, off.id)}>

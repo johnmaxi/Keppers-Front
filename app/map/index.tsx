@@ -225,7 +225,7 @@ export default function MapScreen() {
             </Text>
             {!gkLocation && (
               <Text style={styles.panelHint}>
-                El portero debe presionar "Iniciar seguimiento" en su mapa
+                El portero debe presionar “Iniciar seguimiento” en su mapa
               </Text>
             )}
           </View>

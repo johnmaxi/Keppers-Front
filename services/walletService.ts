@@ -35,7 +35,7 @@ export async function descontarComision(
   const comision  = Math.round(total * 0.15);
   const userRef   = doc(db, "users", userId);
   const userSnap  = await getDoc(userRef);
-  if (!userSnap.exists()) return;
+  if (!userSnap.exists()) throw new Error("Usuario no encontrado");
 
   const data        = userSnap.data();
   // Si no tiene campo saldo, inicializarlo en 0 antes de descontar

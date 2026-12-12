@@ -1,5 +1,6 @@
 // store/appStore.ts
 import { create } from "zustand";
+import Constants from "expo-constants";
 import { onSnapshot, doc, updateDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import {
@@ -22,7 +23,11 @@ interface AppState {
   authLoading:  boolean;
   services:     Service[];
   chats:        Record<string, Message[]>;
-  _unsubs:      (() => void)[];
+  // Listeners separados: los de datos se reinician sin tocar auth/perfil/chats.
+  _unsubs:      (() => void)[];   // servicios (dependen del rol)
+  _authUnsub:   (() => void) | null;
+  _profileUnsub:(() => void) | null;
+  _chatUnsubs:  Record<string, () => void>;
 
   initAuth:       () => void;
   login:          (email: string, password: string) => Promise<void>;
@@ -81,44 +86,57 @@ async function setupPushNotifications(userId: string, projectId: string) {
   }
 }
 
+// projectId de EAS: debe ser el mismo con el que se configuraron las
+// credenciales FCM en expo.dev; se toma de app.json (extra.eas.projectId).
+const EAS_PROJECT_ID: string =
+  Constants.expoConfig?.extra?.eas?.projectId ?? "108de958-46ee-4038-91aa-cd611a20a1c5";
+
 export const useAppStore = create<AppState>((set, get) => ({
   currentUser: null,
   authLoading: true,
   services:    [],
   chats:       {},
   _unsubs:     [],
+  _authUnsub:   null,
+  _profileUnsub:null,
+  _chatUnsubs:  {},
 
   initAuth: () => {
+    if (get()._authUnsub) return; // evitar doble suscripción (StrictMode / remount)
     const unsub = onAuthChanged(async (user) => {
       set({ currentUser: user, authLoading: false });
+      get()._profileUnsub?.();
+      set({ _profileUnsub: null });
       if (user) {
         get().startListening();
-        // Registrar push token y canales
-        setupPushNotifications(user.id, "309577c9-2a5b-443a-8e26-fe021dd499c3");
-        // Escuchar cambios en tiempo real del perfil (saldo, etc.)
-        const userUnsub = onSnapshot(doc(db, "users", user.id), (snap) => {
-          if (snap.exists()) {
-            set((s) => ({
-              currentUser: s.currentUser
-                ? { ...s.currentUser, ...snap.data(), id: user.id } as any
-                : null,
-            }));
-          }
-        });
-        set((s) => ({ _unsubs: [...s._unsubs, userUnsub] }));
+        setupPushNotifications(user.id, EAS_PROJECT_ID);
+        // Escuchar cambios en tiempo real del perfil (saldo, estado de registro, etc.)
+        const userUnsub = onSnapshot(
+          doc(db, "users", user.id),
+          (snap) => {
+            if (snap.exists()) {
+              set((s) => ({
+                currentUser: s.currentUser
+                  ? { ...s.currentUser, ...snap.data(), id: user.id } as any
+                  : null,
+              }));
+            }
+          },
+          (err) => console.error("profile listener error:", err),
+        );
+        set({ _profileUnsub: userUnsub });
       } else {
         get().stopListening();
-        set({ services: [] });
+        set({ services: [], chats: {} });
       }
     });
-    set((s) => ({ _unsubs: [...s._unsubs, unsub] }));
+    set({ _authUnsub: unsub });
   },
 
+  // onAuthStateChanged se encarga de cargar perfil, listeners y push.
   login: async (email, password) => {
     const user = await loginUser(email, password);
     set({ currentUser: user });
-    get().startListening();
-    setupPushNotifications(user.id, "309577c9-2a5b-443a-8e26-fe021dd499c3");
   },
 
   register: async (form) => {
@@ -129,6 +147,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   logout: async () => {
     get().stopListening();
+    get()._profileUnsub?.();
+    set({ _profileUnsub: null });
     await logoutUser();
     set({ currentUser: null, services: [], chats: {} });
   },
@@ -176,7 +196,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   stopListening: () => {
     get()._unsubs.forEach((u) => u());
-    set({ _unsubs: [] });
+    Object.values(get()._chatUnsubs).forEach((u) => u());
+    set({ _unsubs: [], _chatUnsubs: {} });
   },
 
   addService: async (data) => {
@@ -237,8 +258,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       set((s) => ({ chats: { ...s.chats, [serviceId]: msgs } }));
     });
     set((s) => ({
-      chats:   { ...s.chats, [serviceId]: [] },
-      _unsubs: [...s._unsubs, unsub],
+      chats:       { ...s.chats, [serviceId]: [] },
+      _chatUnsubs: { ...s._chatUnsubs, [serviceId]: unsub },
     }));
   },
 

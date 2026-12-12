@@ -51,7 +51,7 @@ export default function GoalkeeperDashboard() {
     (s) => s.status === "confirmed" || s.status === "in_progress",
   ).length;
 
-  const sendOffer = (svcId: string) => {
+  const sendOffer = async (svcId: string) => {
     const f    = gf(svcId);
     const isC  = f.mode === "counter";
     const svc  = services.find((s) => s.id === svcId);
@@ -70,21 +70,21 @@ export default function GoalkeeperDashboard() {
       counterMsg:    isC ? f.msg : null,
     };
 
-    if (prev && prev.status === "rejected") {
-      // Reusar misma oferta sobreescribiendo campos — jugador ya la rechazó, nueva oportunidad
-      updateOffer(svcId, prev.id, offerData);
-    } else {
-      addOffer(svcId, offerData);
-    }
-    // Notificar al jugador
-    const svcForNotif = services.find((s) => s.id === svcId);
-    if (svcForNotif?.playerId) {
-      const amount = parseInt(f.tarifa) || BASE;
-      if (isC) {
-        notifyCounterOffer(svcForNotif.playerId, currentUser!.nombre, amount).catch(() => {});
+    try {
+      if (prev && prev.status === "rejected") {
+        // Reusar misma oferta sobreescribiendo campos — jugador ya la rechazó, nueva oportunidad
+        await updateOffer(svcId, prev.id, offerData);
+        // updateOffer no notifica; addOffer (store) sí lo hace, evitar duplicados.
+        if (svc?.playerId) {
+          const amount = parseInt(f.tarifa) || BASE;
+          (isC ? notifyCounterOffer : notifyNewOffer)(svc.playerId, currentUser!.nombre, amount).catch(() => {});
+        }
       } else {
-        notifyNewOffer(svcForNotif.playerId, currentUser!.nombre, amount).catch(() => {});
+        await addOffer(svcId, offerData);
       }
+    } catch (e: any) {
+      Alert.alert("Error", e?.message || "No se pudo enviar la oferta");
+      return;
     }
     Alert.alert("✅", isC ? "¡Contraoferta enviada!" : "¡Oferta enviada!");
     setExpanded(null);
@@ -95,25 +95,12 @@ export default function GoalkeeperDashboard() {
     Alert.alert("Iniciar servicio", "¿Confirmas que ya estás en la cancha?", [
       { text: "Cancelar", style: "cancel" },
       { text: "Iniciar", onPress: () => {
-          updateService(svcId, { status: "in_progress", startedAt: new Date().toISOString() } as any);
+          updateService(svcId, { status: "in_progress", startedAt: new Date().toISOString() } as any)
+            .catch((e: any) => Alert.alert("Error", e?.message || "No se pudo iniciar el servicio"));
           // Notificar al jugador que el portero está en camino
           const svcEnCamino = services.find((s) => s.id === svcId);
           if (svcEnCamino?.playerId) {
-            import("../../services/notificationService").then(({ notifyServiceCompletedPlayer: _ , notifyCounterOffer: __ , notifyNewOffer: ___ , notifyOfferAccepted: ____ , notifyServiceCompletedGK: _____ }) => {});
-            fetch("https://exp.host/--/api/v2/push/send", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                to: "",
-                title: "🧤 Portero en camino",
-                body: `${currentUser?.nombre} está en camino a la cancha`,
-                channelId: "keepers-aceptado",
-              }),
-            }).catch(() => {});
-            // Notificar via servicio
-            import("../../services/notificationService").then(async ({ notifyOfferAccepted }) => {
-              // Use getUserPushToken to notify player
-              const { getUserPushToken } = await import("../../services/notificationService");
+            import("../../services/notificationService").then(async ({ getUserPushToken }) => {
               const token = await getUserPushToken(svcEnCamino.playerId);
               if (token) {
                 fetch("https://exp.host/--/api/v2/push/send", {
@@ -370,7 +357,7 @@ Se descontará el 15% de comisión ($${commission.toLocaleString()} COP) para Ke
                         <Text style={styles.expandHint}>{exp ? "▲ cerrar" : "▼ responder"}</Text>
                       </View>
                     </View>
-                    {svc.nota ? <Text style={styles.svcNota}>"{svc.nota}"</Text> : null}
+                    {svc.nota ? <Text style={styles.svcNota}>“{svc.nota}”</Text> : null}
                   </TouchableOpacity>
 
                   {exp && (

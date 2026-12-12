@@ -5,9 +5,10 @@ import * as Notifications from "expo-notifications";
 // Mostrar notificaciones aunque la app esté abierta
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge:  true,
+    shouldShowBanner: true,
+    shouldShowList:   true,
+    shouldPlaySound:  true,
+    shouldSetBadge:   true,
   }),
 });
 import { Stack, useRouter, useSegments } from "expo-router";

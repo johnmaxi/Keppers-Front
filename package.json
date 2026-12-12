@@ -4,11 +4,13 @@
   "version": "1.0.0",
   "scripts": {
     "start": "expo start",
-    "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "typecheck": "tsc --noEmit",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-keepers \"node --test tests/rules/firestore.rules.test.mjs\"",
+    "check": "npm run typecheck && npm run lint"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -51,9 +53,11 @@
     "zustand": "^5.0.11"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/react": "~19.2.10",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~55.0.0",
+    "firebase-tools": "^15.39.0",
     "typescript": "~5.9.2"
   },
   "private": true
