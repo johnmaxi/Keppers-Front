@@ -1,10 +1,10 @@
 // services/walletService.ts
 // Maneja el saldo del portero en la app
 import {
-  doc, getDoc, updateDoc, addDoc, collection,
-  serverTimestamp, query, where, orderBy, onSnapshot,
+  addDoc, collection, serverTimestamp, query, where, orderBy, onSnapshot,
 } from "firebase/firestore";
 import { db } from "../lib/firebase";
+import { recordError } from "../lib/telemetry";
 
 export interface RecargarRequest {
   id:        string;
@@ -19,45 +19,9 @@ export interface RecargarRequest {
   adminNote?: string;
 }
 
-// ── Obtener saldo actual del portero ─────────────────────────────────────────
-export async function getSaldo(userId: string): Promise<number> {
-  const snap = await getDoc(doc(db, "users", userId));
-  if (!snap.exists()) return 0;
-  return snap.data().saldo || 0;
-}
-
-// ── Descontar comisión al completar servicio ──────────────────────────────────
-export async function descontarComision(
-  userId:    string,
-  serviceId: string,
-  total:     number,
-): Promise<number> {
-  const comision  = Math.round(total * 0.15);
-  const userRef   = doc(db, "users", userId);
-  const userSnap  = await getDoc(userRef);
-  if (!userSnap.exists()) throw new Error("Usuario no encontrado");
-
-  const data        = userSnap.data();
-  // Si no tiene campo saldo, inicializarlo en 0 antes de descontar
-  const saldoActual = typeof data.saldo === "number" ? data.saldo : 0;
-  // El saldo puede quedar negativo si no tiene suficiente — se registra la deuda
-  const nuevoSaldo  = saldoActual - comision;
-
-  await updateDoc(userRef, { saldo: nuevoSaldo });
-
-  // Registrar movimiento
-  await addDoc(collection(db, "walletMovements"), {
-    userId,
-    serviceId,
-    type:        "comision",
-    amount:      -comision,
-    description: `Comisión 15% servicio`,
-    saldoBefore: saldoActual,
-    saldoAfter:  nuevoSaldo,
-    createdAt:   serverTimestamp(),
-  });
-  return nuevoSaldo;
-}
+// Saldo, comisiones, penalidades y aprobación de recargas se calculan en el
+// servidor (Cloud Functions: completeService, cancelService, reviewRecarga).
+// El cliente solo solicita recargas y lee su historial.
 
 // ── Solicitar recarga ─────────────────────────────────────────────────────────
 export async function solicitarRecarga(
@@ -78,47 +42,6 @@ export async function solicitarRecarga(
   });
 }
 
-// ── Admin: aprobar recarga ────────────────────────────────────────────────────
-export async function aprobarRecarga(
-  recargaId: string,
-  userId:    string,
-  amount:    number,
-): Promise<void> {
-  const userRef  = doc(db, "users", userId);
-  const userSnap = await getDoc(userRef);
-  const saldoActual = userSnap.data()?.saldo || 0;
-  const nuevoSaldo  = saldoActual + amount;
-
-  await updateDoc(userRef, { saldo: nuevoSaldo });
-  await updateDoc(doc(db, "recargas", recargaId), {
-    status:     "approved",
-    reviewedAt: serverTimestamp(),
-  });
-
-  // Registrar movimiento
-  await addDoc(collection(db, "walletMovements"), {
-    userId,
-    type:        "recarga",
-    amount:      amount,
-    description: "Recarga aprobada por admin",
-    saldoBefore: saldoActual,
-    saldoAfter:  nuevoSaldo,
-    createdAt:   serverTimestamp(),
-  });
-}
-
-// ── Admin: rechazar recarga ───────────────────────────────────────────────────
-export async function rechazarRecarga(
-  recargaId: string,
-  adminNote: string,
-): Promise<void> {
-  await updateDoc(doc(db, "recargas", recargaId), {
-    status:     "rejected",
-    adminNote,
-    reviewedAt: serverTimestamp(),
-  });
-}
-
 // ── Escuchar recargas pendientes (admin) ──────────────────────────────────────
 export function listenRecargas(
   status:   "pending" | "approved" | "rejected",
@@ -131,7 +54,7 @@ export function listenRecargas(
   );
   return onSnapshot(q, (snap) => {
     callback(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as RecargarRequest));
-  });
+  }, (err) => recordError(err, "listenRecargas"));
 }
 
 // ── Escuchar movimientos del portero ──────────────────────────────────────────
@@ -146,5 +69,5 @@ export function listenMovements(
   );
   return onSnapshot(q, (snap) => {
     callback(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  });
+  }, (err) => recordError(err, "listenMovements"));
 }

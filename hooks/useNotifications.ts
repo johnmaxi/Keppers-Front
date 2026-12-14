@@ -1,62 +1,33 @@
-// hooks/useNotifications.ts — SDK 55, silencia error en Expo Go
+// hooks/useNotifications.ts — navegación al tocar una notificación push.
+// El registro del token lo hace el store (setupPushNotifications) y el
+// handler de primer plano está en app/_layout.tsx.
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
-import { useEffect, useRef } from "react";
-import { registerPushToken } from "../services/notificationService";
+import { useEffect } from "react";
 import { useAppStore } from "../store/appStore";
 
 const isExpoGo = Constants.appOwnership === "expo";
 
-// Solo configurar handler si NO estamos en Expo Go
-// (en Expo Go SDK 55 esto lanza error repetido en consola)
-if (!isExpoGo) {
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowAlert: true,
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
-  });
-}
+const ROUTES: Record<string, string> = {
+  "player/dashboard":     "/player/dashboard",
+  "goalkeeper/dashboard": "/goalkeeper/dashboard",
+  "profile":              "/profile",
+  "recargar":             "/recargar",
+};
 
 export function useNotifications() {
   const router = useRouter();
-  const { currentUser } = useAppStore();
-  const responseListener = useRef<Notifications.Subscription | null>(null);
-  const notificationListener = useRef<Notifications.Subscription | null>(null);
+  const userId = useAppStore((s) => s.currentUser?.id);
 
   useEffect(() => {
-    if (!currentUser || isExpoGo) return;
-
-    registerPushToken(currentUser.id).catch(console.error);
-
-    notificationListener.current =
-      Notifications.addNotificationReceivedListener((notification) => {
-        console.log(
-          "Notificación recibida:",
-          notification.request.content.title,
-        );
-      });
-
-    responseListener.current =
-      Notifications.addNotificationResponseReceivedListener((response) => {
-        const data = response.notification.request.content.data as any;
-        if (!data?.screen) return;
-        const { screen, serviceId } = data;
-        if (screen === "player/dashboard")
-          router.push("/player/dashboard" as any);
-        else if (screen === "goalkeeper/dashboard")
-          router.push("/goalkeeper/dashboard" as any);
-        else if (screen === "chat/index" && serviceId)
-          router.push(`/chat?serviceId=${serviceId}` as any);
-      });
-
-    return () => {
-      notificationListener.current?.remove();
-      responseListener.current?.remove();
-    };
-  }, [currentUser]);
+    if (!userId || isExpoGo) return;
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as Record<string, unknown> | undefined;
+      const screen = typeof data?.screen === "string" ? data.screen : null;
+      const route = screen ? ROUTES[screen] : null;
+      if (route) router.push(route as any);
+    });
+    return () => sub.remove();
+  }, [userId, router]);
 }

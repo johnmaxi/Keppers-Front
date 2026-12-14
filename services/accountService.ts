@@ -1,17 +1,18 @@
 // services/accountService.ts
 // Eliminación de cuenta iniciada por el usuario (requisito de Google Play).
-// Borra: users/{uid}, foto de perfil, cédula y comprobantes en Storage, y la
+// Borra: users/{uid} y users/{uid}/private/datos, foto de perfil, cédula y
+// comprobantes en Storage, y la
 // cuenta de Firebase Auth. Conserva: services, chats, recargas y
 // walletMovements (historial contable y de servicios).
 import {
   EmailAuthProvider, deleteUser, reauthenticateWithCredential,
 } from "firebase/auth";
 import {
-  collection, deleteDoc, doc, getDoc, getDocs, query, updateDoc, where,
+  collection, deleteDoc, doc, getDoc, getDocs, query, where,
 } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
-
-const BUCKET = "keepersapp-6b982.firebasestorage.app";
+import { deleteObject, storagePathFromURL } from "../lib/storageRest";
+import { cancelService } from "./backend";
 
 export interface DeletionCheck {
   activeServices:  number; // confirmados o en progreso (bloquean el borrado)
@@ -42,21 +43,7 @@ export async function checkAccountDeletion(uid: string): Promise<DeletionCheck> 
   };
 }
 
-// Extrae la ruta del objeto de una URL de descarga de Firebase Storage.
-export function storagePathFromURL(url: string | null | undefined): string | null {
-  if (!url) return null;
-  const m = url.match(/\/o\/([^?]+)/);
-  return m ? decodeURIComponent(m[1]) : null;
-}
-
-async function deleteStorageObject(path: string, idToken: string): Promise<void> {
-  const url = `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(path)}`;
-  const res = await fetch(url, { method: "DELETE", headers: { Authorization: `Bearer ${idToken}` } });
-  // 404 = no existía; cualquier otro error se propaga para no dejar archivos huérfanos.
-  if (!res.ok && res.status !== 404) {
-    throw new Error(`No se pudo borrar ${path} (Storage ${res.status})`);
-  }
-}
+export { storagePathFromURL };
 
 export class DeletionBlockedError extends Error {}
 
@@ -80,13 +67,17 @@ export async function deleteAccount(password: string): Promise<void> {
   const own = await servicesOf("playerId", uid);
   await Promise.all(
     own.filter((s) => s.status === "pending")
-       .map((s) => updateDoc(doc(db, "services", s.id), { status: "cancelled" })),
+       .map((s) => cancelService({ serviceId: s.id })),
   );
 
   // 4. Archivos en Storage: foto, cédula y comprobantes de recarga.
-  const idToken  = await user.getIdToken();
   const userSnap = await getDoc(doc(db, "users", uid));
-  const data: any = userSnap.exists() ? userSnap.data() : {};
+  const privRef  = doc(db, "users", uid, "private", "datos");
+  const privSnap = await getDoc(privRef);
+  const data: any = {
+    ...(userSnap.exists() ? userSnap.data() : {}),
+    ...(privSnap.exists() ? privSnap.data() : {}),
+  };
   const recargas = await getDocs(query(collection(db, "recargas"), where("userId", "==", uid)));
 
   const paths = new Set<string>([
@@ -102,9 +93,10 @@ export async function deleteAccount(password: string): Promise<void> {
     const p = storagePathFromURL(r.data().proofURL);
     if (p) paths.add(p);
   });
-  for (const p of paths) await deleteStorageObject(p, idToken);
+  for (const p of paths) await deleteObject(p);
 
-  // 5. Documento de usuario y 6. cuenta de Auth.
+  // 5. Datos privados, documento de usuario y 6. cuenta de Auth.
+  if (privSnap.exists()) await deleteDoc(privRef);
   await deleteDoc(doc(db, "users", uid));
   await deleteUser(user);
 }

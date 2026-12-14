@@ -7,19 +7,18 @@ import {
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import {
-  collection, query, where, onSnapshot,
-  doc, updateDoc, orderBy,
+  collection, query, where, onSnapshot, orderBy,
 } from "firebase/firestore";
 import { db } from "../../lib/firebase";
+import { recordError } from "../../lib/telemetry";
 import { useAppStore } from "../../store/appStore";
-import {
-  listenRecargas, aprobarRecarga, rechazarRecarga,
-} from "../../services/walletService";
-import { notifyRegistrationStatus, notifyRecargaStatus } from "../../services/notificationService";
+import { listenRecargas } from "../../services/walletService";
+import { getPrivateData, PrivateData } from "../../services/authService";
+import * as backend from "../../services/backend";
 
 interface PendingUser {
   id: string; nombre: string; email: string; ciudad: string;
-  cedula: string; cedulaURL: string | null; photoURL: string | null;
+  photoURL: string | null;
   createdAt: any; registrationStatus: string; registrationNote?: string;
   tallaGuantes?: string; tallaGuayos?: string; tallaCamisa?: string;
   tallaLicra?: string; tallaPantaloneta?: string;
@@ -40,6 +39,21 @@ export default function AdminDashboard() {
   const [recargasAprobadas, setRecargasAprobadas] = useState<any[]>([]);
   const [recargasRechazadas,setRecargasRechazadas]= useState<any[]>([]);
   const [recargaTab,        setRecargaTab]        = useState<"pending"|"approved"|"rejected">("pending");
+  // Cédula del portero seleccionado: vive en users/{uid}/private/datos (solo admin y dueño).
+  const [selectedPriv, setSelectedPriv] = useState<PrivateData | null>(null);
+  const [privLoading,  setPrivLoading]  = useState(false);
+
+  useEffect(() => {
+    setSelectedPriv(null);
+    if (!selected) return;
+    let alive = true;
+    setPrivLoading(true);
+    getPrivateData(selected.id)
+      .then((d) => { if (alive) setSelectedPriv(d); })
+      .catch((e) => recordError(e, "admin:getPrivateData"))
+      .finally(() => { if (alive) setPrivLoading(false); });
+    return () => { alive = false; };
+  }, [selected]);
 
   useEffect(() => {
     if (currentUser && currentUser.role !== "admin") {
@@ -74,24 +88,12 @@ export default function AdminDashboard() {
   const approve = async (user: PendingUser) => {
     setActing(true);
     try {
-      const { auth } = await import("../../lib/firebase");
-      await auth.currentUser?.getIdToken(true);
-      await updateDoc(doc(db, "users", user.id), {
-        registrationStatus: "approved",
-        registrationNote:   "",
-        disponible:         true,
-        adminNotification: {
-          type: "approved",
-          message: "¡Tu registro fue aprobado! Ya puedes recibir solicitudes.",
-          readAt: null,
-          createdAt: Date.now(),
-        },
-      });
-      notifyRegistrationStatus(user.id, true).catch(() => {});
+      // Aprobación y notificación en el servidor (solo admin).
+      await backend.reviewRegistration({ userId: user.id, approve: true });
       Alert.alert("✅", `${user.nombre} aprobado`);
       setSelected(null);
     } catch (e: any) {
-      Alert.alert("Error", `${e?.code}: ${e?.message}`);
+      Alert.alert("Error", e?.message || "No se pudo aprobar");
     } finally {
       setActing(false);
     }
@@ -101,25 +103,12 @@ export default function AdminDashboard() {
     if (!note.trim()) { Alert.alert("Error", "Escribe el motivo del rechazo"); return; }
     setActing(true);
     try {
-      const { auth } = await import("../../lib/firebase");
-      await auth.currentUser?.getIdToken(true);
-      await updateDoc(doc(db, "users", user.id), {
-        registrationStatus: "rejected",
-        registrationNote:   note.trim(),
-        disponible:         false,
-        adminNotification: {
-          type: "rejected",
-          message: `Tu registro fue rechazado. Motivo: ${note.trim()}`,
-          readAt: null,
-          createdAt: Date.now(),
-        },
-      });
-      notifyRegistrationStatus(user.id, false, note.trim()).catch(() => {});
+      await backend.reviewRegistration({ userId: user.id, approve: false, note: note.trim() });
       Alert.alert("❌", `${user.nombre} rechazado`);
       setSelected(null);
       setNote("");
     } catch (e: any) {
-      Alert.alert("Error", `${e?.code}: ${e?.message}`);
+      Alert.alert("Error", e?.message || "No se pudo rechazar");
     } finally {
       setActing(false);
     }
@@ -133,8 +122,8 @@ export default function AdminDashboard() {
         { text: "Cancelar", style: "cancel" },
         { text: "✅ Aprobar", onPress: async () => {
           try {
-            await aprobarRecarga(r.id, r.userId, r.amount);
-            notifyRecargaStatus(r.userId, true, r.amount).catch(() => {});
+            // Acredita saldo + movimiento en una transacción del servidor.
+            await backend.reviewRecarga({ recargaId: r.id, approve: true });
             Alert.alert("✅", `Recarga de $${r.amount?.toLocaleString()} aprobada`);
           } catch (e: any) { Alert.alert("Error", e.message); }
         }},
@@ -150,8 +139,7 @@ export default function AdminDashboard() {
         { text: "Cancelar", style: "cancel" },
         { text: "❌ Rechazar", style: "destructive", onPress: async () => {
           try {
-            await rechazarRecarga(r.id, "Comprobante inválido o insuficiente");
-            notifyRecargaStatus(r.userId, false).catch(() => {});
+            await backend.reviewRecarga({ recargaId: r.id, approve: false, note: "Comprobante inválido o insuficiente" });
             Alert.alert("❌", "Recarga rechazada");
           } catch (e: any) { Alert.alert("Error", e.message); }
         }},
@@ -243,7 +231,7 @@ export default function AdminDashboard() {
                       <Text style={styles.userName}>{u.nombre}</Text>
                       <Text style={styles.userSub}>📧 {u.email}</Text>
                       <Text style={styles.userSub}>📍 {u.ciudad}</Text>
-                      <Text style={styles.userSub}>🪪 CC: {u.cedula || "No ingresada"}</Text>
+                      <Text style={styles.userSub}>🪪 Toca para ver la cédula</Text>
                     </View>
                     <Text style={styles.chevron}>›</Text>
                   </View>
@@ -338,7 +326,7 @@ export default function AdminDashboard() {
               <ScrollView>
                 <Text style={styles.modalTitle}>{selected.nombre}</Text>
                 <Text style={styles.modalSub}>{selected.email} · {selected.ciudad}</Text>
-                <Text style={styles.modalSub}>CC: {selected.cedula || "—"}</Text>
+                <Text style={styles.modalSub}>CC: {privLoading ? "…" : selectedPriv?.cedula || "—"}</Text>
 
                 {selected.photoURL && (
                   <View style={styles.modalSection}>
@@ -347,17 +335,19 @@ export default function AdminDashboard() {
                   </View>
                 )}
 
-                {selected.cedulaURL ? (
+                {privLoading ? (
+                  <View style={styles.modalSection}><ActivityIndicator color="#00ff87" /></View>
+                ) : selectedPriv?.cedulaURL ? (
                   <View style={styles.modalSection}>
                     <Text style={styles.modalLabel}>DOCUMENTO CÉDULA</Text>
                     <TouchableOpacity
                       style={styles.viewDocBtn}
-                      onPress={() => Linking.openURL(selected.cedulaURL!)}>
+                      onPress={() => Linking.openURL(selectedPriv.cedulaURL!)}>
                       <Text style={styles.viewDocIcon}>📄</Text>
                       <Text style={styles.viewDocText}>Ver documento cédula</Text>
                       <Text style={styles.viewDocHint}>Toca para abrir</Text>
                     </TouchableOpacity>
-                    <Image source={{ uri: selected.cedulaURL }} style={styles.modalCedula} resizeMode="contain" onError={() => {}} />
+                    <Image source={{ uri: selectedPriv.cedulaURL }} style={styles.modalCedula} resizeMode="contain" onError={() => {}} />
                   </View>
                 ) : (
                   <View style={[styles.modalSection, styles.noCedula]}>

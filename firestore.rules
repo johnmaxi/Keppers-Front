@@ -1,15 +1,12 @@
 rules_version = '2';
 
-// Reglas de Firestore para Keepers.
+// Reglas de Firestore para Keepers (fase 2).
 //
-// Fase 1 (transición): compatibles con los flujos actuales de la app
-// (cliente escribe ofertas, saldo y estados) pero cierran los huecos graves:
-//   - nadie puede auto-asignarse rol "admin" ni auto-aprobarse como portero
-//   - el usuario no puede aumentar su propio saldo ni editar su rating
-//   - solo los participantes de un servicio ven su chat y GPS
-//   - un portero no confirmado solo puede tocar el array de ofertas
-// Fase 2: mover saldo, comisiones, aprobaciones y push a Cloud Functions
-// y endurecer estas reglas (ver docs/AUDITORIA.md).
+// El dinero y los estados sensibles los escriben SOLO las Cloud Functions
+// (Admin SDK, que no pasa por estas reglas): saldo, role, registrationStatus,
+// walletMovements, aprobación de recargas, aceptar oferta, completar y
+// cancelar servicios. El cliente no puede escribir nada de eso.
+// Los datos sensibles (cédula, banco, cuenta) viven en users/{uid}/private/datos.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -22,12 +19,6 @@ service cloud.firestore {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(uid()))
         && userDoc().data.role == 'admin';
-    }
-    function isApprovedGK() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/users/$(uid()))
-        && userDoc().data.role == 'goalkeeper'
-        && userDoc().data.registrationStatus == 'approved';
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function svc(id) { return get(/databases/$(database)/documents/services/$(id)).data; }
@@ -47,9 +38,25 @@ service cloud.firestore {
     }
 
     // ── users ──────────────────────────────────────────────────────────────
+    // Campos que el cliente nunca escribe (los gestionan las Functions).
+    function serverOnlyUserFields() {
+      return ['role', 'registrationStatus', 'registrationNote', 'rating', 'reviews',
+              'createdAt', 'email', 'saldo', 'adminNotification'];
+    }
+    // Datos sensibles: prohibidos en el documento público.
+    function privateFields() {
+      return ['cedula', 'cedulaURL', 'banco', 'numCuenta', 'tipoCuenta'];
+    }
+    // El usuario solo puede marcar como leída la notificación del admin.
+    function onlyMarksNotificationRead() {
+      return changed().hasOnly(['adminNotification'])
+        && request.resource.data.adminNotification
+             .diff(resource.data.adminNotification).affectedKeys().hasOnly(['readAt']);
+    }
+
     match /users/{userId} {
-      // TODO fase 2: mover cédula/banco/cuenta a users/{uid}/private/* y
-      // restringir esta lectura (hoy la app lee pushToken de otros usuarios).
+      // Perfil público: nombre, ciudad, foto, disponibilidad, pushToken…
+      // Lo sensible está en /private.
       allow read: if signedIn();
 
       allow create: if signedIn() && uid() == userId
@@ -58,19 +65,24 @@ service cloud.firestore {
              (request.resource.data.role == 'goalkeeper' ? 'pending' : 'approved')
         && request.resource.data.rating == 5
         && request.resource.data.reviews == 0
-        && (!('saldo' in request.resource.data) || request.resource.data.saldo == 0);
+        && !request.resource.data.keys().hasAny(['saldo', 'adminNotification', 'registrationNote'])
+        && !request.resource.data.keys().hasAny(privateFields());
 
-      allow update: if isAdmin()
-        || (signedIn() && uid() == userId
-            && !changed().hasAny(['role', 'registrationStatus', 'registrationNote',
-                                  'rating', 'reviews', 'createdAt', 'email'])
-            // El saldo solo puede bajar desde el cliente (comisión).
-            && (!changed().hasAny(['saldo'])
-                || request.resource.data.saldo is number
-                   && request.resource.data.saldo < resource.data.get('saldo', 0)));
+      allow update: if signedIn() && uid() == userId
+        && !changed().hasAny(privateFields())
+        && (!changed().hasAny(serverOnlyUserFields()) || onlyMarksNotificationRead());
 
       // El dueño puede eliminar su cuenta (requisito de Google Play).
       allow delete: if isAdmin() || (signedIn() && uid() == userId);
+
+      match /private/{docId} {
+        allow read: if signedIn() && (uid() == userId || isAdmin());
+        allow create, update: if signedIn() && uid() == userId && docId == 'datos'
+          && request.resource.data.keys().hasOnly(privateFields())
+          && (!('cedula' in request.resource.data) || request.resource.data.cedula is string)
+          && (!('numCuenta' in request.resource.data) || request.resource.data.numCuenta is string);
+        allow delete: if signedIn() && (uid() == userId || isAdmin());
+      }
     }
 
     // ── services ───────────────────────────────────────────────────────────
@@ -82,26 +94,31 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && request.resource.data.confirmedGkId == null
         && request.resource.data.ofertas.size() == 0
+        && request.resource.data.get('acceptedOffer', null) == null
+        && !request.resource.data.keys().hasAny(['commission', 'penalty', 'gkPaymentConfirmed'])
         && request.resource.data.total is number
         && request.resource.data.total > 0;
 
-      allow update: if isAdmin()
-        // Dueño (jugador): no puede reasignar el servicio a otro jugador.
-        || (resource.data.playerId == uid()
-            && !changed().hasAny(['playerId', 'createdAt', 'playerRatingGiven',
-                                  'playerRatingComment', 'playerRatingTags'])
+      // Dueño (jugador): rechazar ofertas mientras está publicado, confirmar
+      // que pagó y calificar al portero. Estados, total y portero → Functions.
+      allow update: if
+           (resource.data.playerId == uid()
+            && !changed().hasAny(['playerId', 'createdAt', 'status', 'total',
+                                  'confirmedGkId', 'confirmedGkName', 'acceptedOffer',
+                                  'gkPaymentConfirmed', 'completedAt', 'commission',
+                                  'penalty', 'cancelledBy', 'cancelledAt',
+                                  'playerRatingGiven', 'playerRatingComment', 'playerRatingTags'])
+            && (!changed().hasAny(['ofertas']) || resource.data.status == 'pending')
             && validRatingChange('gkRatingGiven'))
-        // Portero confirmado: avanzar estado, confirmar pago y calificar.
+        // Portero confirmado: iniciar el servicio y calificar al jugador.
+        // Completar (comisión) y cancelar (penalidad) → Functions.
         || (resource.data.confirmedGkId == uid()
-            && changed().hasOnly(['status', 'startedAt', 'completedAt',
-                                  'gkPaymentConfirmed', 'playerRatingGiven',
+            && changed().hasOnly(['status', 'startedAt', 'playerRatingGiven',
                                   'playerRatingComment', 'playerRatingTags'])
-            && request.resource.data.status in ['in_progress', 'completed', 'cancelled']
-            && validRatingChange('playerRatingGiven'))
-        // Cualquier portero aprobado: ofertar mientras está publicado.
-        || (isApprovedGK()
-            && resource.data.status == 'pending'
-            && changed().hasOnly(['ofertas']));
+            && (!changed().hasAny(['status'])
+                || (resource.data.status == 'confirmed'
+                    && request.resource.data.status == 'in_progress'))
+            && validRatingChange('playerRatingGiven'));
 
       allow delete: if isAdmin();
     }
@@ -135,18 +152,15 @@ service cloud.firestore {
         && request.resource.data.amount is number
         && request.resource.data.amount >= 10000
         && request.resource.data.amount <= 5000000;
-      allow update, delete: if isAdmin();
+      // Aprobar o rechazar → Function reviewRecarga.
+      allow update, delete: if false;
     }
 
     // ── walletMovements ────────────────────────────────────────────────────
     match /walletMovements/{id} {
       allow read: if isAdmin() || (signedIn() && resource.data.userId == uid());
-      allow create: if isAdmin()
-        || (signedIn()
-            && request.resource.data.userId == uid()
-            && request.resource.data.type == 'comision'
-            && request.resource.data.amount < 0);
-      allow update, delete: if false;
+      // Solo las Functions crean movimientos (en la misma transacción que el saldo).
+      allow create, update, delete: if false;
     }
 
     // Todo lo demás, cerrado.

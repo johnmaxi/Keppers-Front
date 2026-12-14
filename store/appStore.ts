@@ -3,20 +3,17 @@ import { create } from "zustand";
 import Constants from "expo-constants";
 import { onSnapshot, doc, updateDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
+import { recordError, setTelemetryUser } from "../lib/telemetry";
 import {
   AppUser, loginUser, registerUser, logoutUser, onAuthChanged,
 } from "../services/authService";
 import {
   Service, Offer,
   createService, updateService as fbUpdateService,
-  addOffer as fbAddOffer, updateOffer as fbUpdateOffer,
+  updateOffer as fbUpdateOffer,
   listenAvailableServices, listenPlayerServices, listenGoalkeeperServices,
 } from "../services/serviceService";
 import { sendMessage, listenMessages, Message } from "../services/chatService";
-import {
-  notifyNewOffer, notifyOfferAccepted, notifyCounterOffer,
-  notifyServiceCompletedPlayer, notifyServiceCompletedGK,
-} from "../services/notificationService";
 
 interface AppState {
   currentUser:  AppUser | null;
@@ -37,7 +34,6 @@ interface AppState {
   stopListening:  () => void;
   addService:     (data: Omit<Service, "id" | "createdAt">) => Promise<void>;
   updateService:  (id: string, patch: Partial<Omit<Service, "id">>) => Promise<void>;
-  addOffer:       (serviceId: string, offer: Offer) => Promise<void>;
   updateOffer:    (serviceId: string, offerId: string, patch: Partial<Offer>) => Promise<void>;
   listenChat:     (serviceId: string) => void;
   sendMsg:        (serviceId: string, msg: Omit<Message, "id" | "createdAt">) => Promise<void>;
@@ -82,7 +78,7 @@ async function setupPushNotifications(userId: string, projectId: string) {
       pushTokenUpdatedAt: Date.now(),
     });
   } catch (e: any) {
-    console.error("Push setup error:", e?.message || e);
+    recordError(e, "push setup");
   }
 }
 
@@ -105,6 +101,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get()._authUnsub) return; // evitar doble suscripción (StrictMode / remount)
     const unsub = onAuthChanged(async (user) => {
       set({ currentUser: user, authLoading: false });
+      setTelemetryUser(user?.id ?? null);
       get()._profileUnsub?.();
       set({ _profileUnsub: null });
       if (user) {
@@ -122,7 +119,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               }));
             }
           },
-          (err) => console.error("profile listener error:", err),
+          (err) => recordError(err, "profile listener"),
         );
         set({ _profileUnsub: userUnsub });
       } else {
@@ -200,52 +197,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ _unsubs: [], _chatUnsubs: {} });
   },
 
+  // Las notificaciones (nueva solicitud, portero en camino…) las envían las
+  // Cloud Functions mediante triggers; el cliente solo escribe el documento.
   addService: async (data) => {
     await createService(data);
-    // Notificar a porteros disponibles en la misma ciudad
-    import("../services/notificationService").then(async ({ notifyNewService }) => {
-      try {
-        const { collection, query, where, getDocs } = await import("firebase/firestore");
-        const q = query(
-          collection(db, "users"),
-          where("role", "==", "goalkeeper"),
-          where("disponible", "==", true),
-          where("registrationStatus", "==", "approved"),
-          where("ciudad", "==", (data as any).ciudad),
-        );
-        const snap = await getDocs(q);
-        snap.docs.forEach((d) => {
-          const gk = d.data();
-          if (gk.pushToken) {
-            notifyNewService(d.id, (data as any).ciudad, (data as any).tipoPartido).catch(() => {});
-          }
-        });
-      } catch (e) { console.error("notifyNewService error:", e); }
-    });
   },
 
+  // Solo para cambios permitidos al cliente (iniciar servicio, calificar,
+  // confirmar que pagó). Completar/cancelar/aceptar → services/backend.ts.
   updateService: async (id, patch) => {
-    const svc = get().services.find((s) => s.id === id);
     await fbUpdateService(id, patch);
-    if (!svc) return;
-    if (patch.status === "completed" && svc.confirmedGkId) {
-      notifyServiceCompletedPlayer(svc.playerId).catch(() => {});
-      notifyServiceCompletedGK(svc.confirmedGkId, svc.total || 0).catch(() => {});
-    }
-    if (patch.status === "confirmed" && patch.confirmedGkId) {
-      notifyOfferAccepted(patch.confirmedGkId, svc.playerName || "Jugador", svc.tipoPartido || "servicio").catch(() => {});
-    }
-  },
-
-  addOffer: async (serviceId, offer) => {
-    const svc = get().services.find((s) => s.id === serviceId);
-    await fbAddOffer(serviceId, offer);
-    if (!svc) return;
-    if (offer.status === "countered") {
-      notifyCounterOffer(svc.playerId, offer.gkName, offer.counterAmount || offer.amount).catch(() => {});
-    } else {
-      notifyNewOffer(svc.playerId, offer.gkName, offer.amount).catch(() => {});
-    }
   },
 
   updateOffer: async (serviceId, offerId, patch) => {

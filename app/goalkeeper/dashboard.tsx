@@ -6,12 +6,8 @@ import {
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useAppStore } from "../../store/appStore";
-import {
-  showLocalNotification,
-  notifyNewOffer, notifyCounterOffer,
-  notifyServiceCompletedPlayer, notifyServiceCompletedGK,
-} from "../../services/notificationService";
-import { descontarComision } from "../../services/walletService";
+import { showLocalNotification } from "../../services/notificationService";
+import * as backend from "../../services/backend";
 import { BASE } from "../../components/constants";
 
 const TABS = [
@@ -22,7 +18,7 @@ const TABS = [
 
 export default function GoalkeeperDashboard() {
   const router = useRouter();
-  const { currentUser, services, updateService, addOffer, updateOffer, logout } = useAppStore();
+  const { currentUser, services, updateService, logout } = useAppStore();
   const [tab, setTab]           = useState("available");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [forms, setForms]       = useState<Record<string, any>>({});
@@ -51,37 +47,20 @@ export default function GoalkeeperDashboard() {
     (s) => s.status === "confirmed" || s.status === "in_progress",
   ).length;
 
+  // Ofertas, completar y cancelar pasan por Cloud Functions: el servidor
+  // valida el bloqueo por deuda y aplica comisión/penalidad con transacciones.
   const sendOffer = async (svcId: string) => {
-    const f    = gf(svcId);
-    const isC  = f.mode === "counter";
-    const svc  = services.find((s) => s.id === svcId);
-    const prev = svc?.ofertas?.find((o) => o.gkId === currentUser?.id);
-
-    const offerData: any = {
-      id:            prev?.id || String(Date.now()),
-      gkId:          currentUser!.id,
-      gkName:        currentUser!.nombre,
-      gkRating:      currentUser!.rating || 4.7,
-      mensaje:       isC ? "" : f.msg,
-      amount:        parseInt(f.tarifa) || BASE,
-      status:        isC ? "countered" : "pending",
-      counterAmount: isC ? parseInt(f.tarifa) : null,
-      counterHoras:  isC ? parseInt(f.horas)  : null,
-      counterMsg:    isC ? f.msg : null,
-    };
-
+    const f   = gf(svcId);
+    const isC = f.mode === "counter";
+    const amount = parseInt(f.tarifa) || BASE;
     try {
-      if (prev && prev.status === "rejected") {
-        // Reusar misma oferta sobreescribiendo campos — jugador ya la rechazó, nueva oportunidad
-        await updateOffer(svcId, prev.id, offerData);
-        // updateOffer no notifica; addOffer (store) sí lo hace, evitar duplicados.
-        if (svc?.playerId) {
-          const amount = parseInt(f.tarifa) || BASE;
-          (isC ? notifyCounterOffer : notifyNewOffer)(svc.playerId, currentUser!.nombre, amount).catch(() => {});
-        }
-      } else {
-        await addOffer(svcId, offerData);
-      }
+      await backend.submitOffer({
+        serviceId: svcId,
+        amount,
+        mode:    isC ? "counter" : "offer",
+        horas:   isC ? parseInt(f.horas) || 1 : undefined,
+        mensaje: f.msg,
+      });
     } catch (e: any) {
       Alert.alert("Error", e?.message || "No se pudo enviar la oferta");
       return;
@@ -94,42 +73,14 @@ export default function GoalkeeperDashboard() {
   const startService = (svcId: string) => {
     Alert.alert("Iniciar servicio", "¿Confirmas que ya estás en la cancha?", [
       { text: "Cancelar", style: "cancel" },
-      { text: "Iniciar", onPress: () => {
-          updateService(svcId, { status: "in_progress", startedAt: new Date().toISOString() } as any)
-            .catch((e: any) => Alert.alert("Error", e?.message || "No se pudo iniciar el servicio"));
-          // Notificar al jugador que el portero está en camino
-          const svcEnCamino = services.find((s) => s.id === svcId);
-          if (svcEnCamino?.playerId) {
-            import("../../services/notificationService").then(async ({ getUserPushToken }) => {
-              const token = await getUserPushToken(svcEnCamino.playerId);
-              if (token) {
-                fetch("https://exp.host/--/api/v2/push/send", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    to: token,
-                    title: "🧤 Portero en camino",
-                    body: `${currentUser?.nombre} está dirigiéndose a la cancha`,
-                    sound: "aceptado",
-                    channelId: "keepers-aceptado",
-                    priority: "high",
-                  }),
-                }).catch(() => {});
-              }
-            });
+      { text: "Iniciar", onPress: async () => {
+          try {
+            // La notificación "Portero en camino" la envía el servidor (trigger).
+            await updateService(svcId, { status: "in_progress", startedAt: new Date().toISOString() } as any);
+            Alert.alert("🟢", "¡Servicio iniciado! Buen partido.");
+          } catch (e: any) {
+            Alert.alert("Error", e?.message || "No se pudo iniciar el servicio");
           }
-          Alert.alert("🟢", "¡Servicio iniciado! Buen partido.");
-        },
-      },
-    ]);
-  };
-
-  const endService = (svcId: string) => {
-    Alert.alert("Finalizar servicio", "¿Confirmas que el partido terminó?", [
-      { text: "Cancelar", style: "cancel" },
-      { text: "Finalizar", onPress: () => {
-          updateService(svcId, { status: "completed", completedAt: new Date().toISOString() } as any);
-          Alert.alert("🏁", "¡Servicio completado! Gracias por usar Keepers.");
         },
       },
     ]);
@@ -139,7 +90,6 @@ export default function GoalkeeperDashboard() {
     const svc = services.find((s) => s.id === svcId);
     if (!svc) return;
     const commission = Math.round((svc.total || 0) * 0.15);
-    const netAmount  = (svc.total || 0) - commission;
     Alert.alert(
       "💰 Confirmar pago recibido",
       `¿Recibiste el pago de $${(svc.total || 0).toLocaleString()} COP?
@@ -150,27 +100,15 @@ Se descontará el 15% de comisión ($${commission.toLocaleString()} COP) para Ke
         {
           text: "Sí, recibí el pago", onPress: async () => {
             try {
-              await updateService(svcId, {
-                status: "completed",
-                gkPaymentConfirmed: true,
-                completedAt: new Date().toISOString(),
-              } as any);
-              // Descontar comisión del saldo del portero
-              const nuevoSaldo = await descontarComision(currentUser!.id, svcId, svc.total || 0);
-              // Actualizar saldo en store inmediatamente
-              useAppStore.setState((s: any) => ({
-                currentUser: s.currentUser ? { ...s.currentUser, saldo: nuevoSaldo } : null
-              }));
-              // Notificar jugador y portero
-              if (svc.playerId) notifyServiceCompletedPlayer(svc.playerId).catch(() => {});
-              notifyServiceCompletedGK(currentUser!.id, svc.total || 0).catch(() => {});
+              // Completa el servicio y descuenta la comisión en una transacción del servidor.
+              const r = await backend.completeService({ serviceId: svcId });
               showLocalNotification("🏁 Servicio completado", "Comisión descontada. ¡Gracias por usar Keepers!").catch(() => {});
-              const saldoMsg = nuevoSaldo < 0
-                ? " Tu saldo quedó en -$" + Math.abs(nuevoSaldo).toLocaleString() + " COP. Recarga tu cuenta."
-                : " Saldo actual: $" + nuevoSaldo.toLocaleString() + " COP";
-              Alert.alert("✅ Pago confirmado", "Comisión descontada: $" + commission.toLocaleString() + " COP." + saldoMsg);
+              const saldoMsg = r.saldo < 0
+                ? " Tu saldo quedó en -$" + Math.abs(r.saldo).toLocaleString() + " COP. Recarga tu cuenta."
+                : " Saldo actual: $" + r.saldo.toLocaleString() + " COP";
+              Alert.alert("✅ Pago confirmado", "Comisión descontada: $" + r.commission.toLocaleString() + " COP." + saldoMsg);
             } catch (e: any) {
-              Alert.alert("Error", e?.message);
+              Alert.alert("Error", e?.message || "No se pudo confirmar el pago");
             }
           }
         },
@@ -186,15 +124,16 @@ Se descontará el 15% de comisión ($${commission.toLocaleString()} COP) para Ke
       "Cancelar servicio",
       `¿Seguro que quieres cancelar este servicio?
 
-⚠️ Se te descontará el 15% de comisión ($${penalty.toLocaleString()} COP) por cancelación.`,
+⚠️ Se te descontará el 15% de penalidad ($${penalty.toLocaleString()} COP) por cancelación.`,
       [
         { text: "No", style: "cancel" },
         {
           text: "Sí, cancelar", style: "destructive",
           onPress: async () => {
             try {
-              await updateService(svcId, { status: "cancelled" });
-              Alert.alert("Cancelado", "El servicio fue cancelado. Se aplicó la penalidad del 15%.");
+              // La penalidad se descuenta en el servidor, en la misma transacción.
+              const r = await backend.cancelService({ serviceId: svcId });
+              Alert.alert("Cancelado", `El servicio fue cancelado. Penalidad aplicada: $${r.penalty.toLocaleString()} COP.`);
             } catch (e: any) {
               Alert.alert("Error", e?.message || "No se pudo cancelar");
             }

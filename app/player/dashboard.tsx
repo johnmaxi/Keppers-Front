@@ -11,6 +11,7 @@ import { useAppStore } from "../../store/appStore";
 import { showLocalNotification } from "../../services/notificationService";
 import { CIUDADES, BARRIOS, CANCHAS_POR_BARRIO, MEDIOS_PAGO, BASE } from "../../components/constants";
 import GoalkeeperList from "../../components/GoalkeeperList";
+import * as backend from "../../services/backend";
 
 // ── Estilos compartidos (usados en subcomponentes) ────────────────────────────
 const shared = {
@@ -298,18 +299,8 @@ export default function PlayerDashboard() {
         {
           text: "Confirmar", onPress: async () => {
             try {
-              const total = off.counterAmount || off.amount;
-              await updateService(svcId, {
-                status: "confirmed", acceptedOffer: offerId,
-                confirmedGkName: off.gkName, confirmedGkId: off.gkId, total,
-              });
-              await updateOffer(svcId, offerId, { status: "accepted" });
-              // Notificar al portero
-              try {
-                const { notifyOfferAccepted } = await import("../../services/notificationService");
-                const svcData = services.find((s) => s.id === svcId);
-                await notifyOfferAccepted(off.gkId, currentUser!.nombre, svcData?.tipoPartido || "servicio");
-              } catch {}
+              // Atómico en el servidor: confirma un solo portero y lo notifica.
+              await backend.acceptOffer({ serviceId: svcId, offerId });
               Alert.alert("✅", `¡${off.gkName} confirmado!`);
             } catch (e: any) {
               Alert.alert("Error", e?.message || "No se pudo confirmar");
@@ -358,7 +349,7 @@ export default function PlayerDashboard() {
           text: "Sí, cancelar", style: "destructive",
           onPress: async () => {
             try {
-              await updateService(svcId, { status: "cancelled" });
+              await backend.cancelService({ serviceId: svcId });
             } catch (e: any) {
               Alert.alert("Error", e?.message || "No se pudo cancelar");
             }

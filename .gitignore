@@ -53,3 +53,8 @@ credentials.json
 firestore-debug.log
 firebase-debug.log
 ui-debug.log
+
+# Cloud Functions
+functions/lib/
+functions/.env*
+functions/.secret.local

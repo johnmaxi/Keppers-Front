@@ -9,6 +9,8 @@ import { StatusBar } from "expo-status-bar";
 import * as ImagePicker from "expo-image-picker";
 import { useAppStore } from "../../store/appStore";
 import { solicitarRecarga } from "../../services/walletService";
+import { uploadBase64 } from "../../lib/storageRest";
+import { recordError } from "../../lib/telemetry";
 
 const NEQUI_NUMBER = "3042415204";
 const NEQUI_NAME   = "John Arenas";
@@ -46,27 +48,15 @@ export default function RecargarScreen() {
     ]);
   };
 
-  const uploadProof = async (): Promise<string | null> => {
-    if (!proofB64 || !currentUser) return null;
+  // Si el comprobante no sube, no se crea la solicitud (el admin no podría verificarla).
+  const uploadProof = async (): Promise<string> => {
+    if (!proofB64 || !currentUser) throw new Error("Debes adjuntar el comprobante de pago");
     try {
-      const { auth } = await import("../../lib/firebase");
-      const idToken  = await auth.currentUser!.getIdToken();
-      const bucket   = "keepersapp-6b982.firebasestorage.app";
-      const path     = `comprobantes/${currentUser.id}_${Date.now()}.jpg`;
-      const encoded  = encodeURIComponent(path);
-      const url      = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encoded}?uploadType=media`;
-      const binary   = atob(proofB64);
-      const bytes    = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "image/jpeg", "Authorization": `Bearer ${idToken}` },
-        body: bytes,
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      return `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encoded}?alt=media&token=${data.downloadTokens}`;
-    } catch { return null; }
+      return await uploadBase64(`comprobantes/${currentUser.id}_${Date.now()}.jpg`, proofB64, "image/jpeg");
+    } catch (e) {
+      recordError(e, "recargar:uploadProof");
+      throw new Error("No se pudo subir el comprobante. Revisa tu conexión e inténtalo de nuevo.");
+    }
   };
 
   const enviarSolicitud = async () => {

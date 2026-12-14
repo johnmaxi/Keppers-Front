@@ -13,6 +13,9 @@ import { useAppStore } from "../../store/appStore";
 import { listenMovements } from "../../services/walletService";
 import { useRatingSummary } from "../../services/ratingService";
 import DeleteAccountSection from "../../components/DeleteAccountSection";
+import { getPrivateData, PrivateData } from "../../services/authService";
+import { uploadBase64 } from "../../lib/storageRest";
+import { recordError } from "../../lib/telemetry";
 
 const STATUS_LABEL: Record<string, string> = {
   pending:  "⏳ Pendiente de aprobación",
@@ -36,6 +39,15 @@ export default function ProfileScreen() {
   const ratingRole = currentUser?.role === "goalkeeper" || currentUser?.role === "player"
     ? currentUser.role : undefined;
   const { label: ratingLabel } = useRatingSummary(currentUser?.id, ratingRole);
+
+  // Banco y cuenta: documento privado (solo el dueño y el admin lo leen).
+  const [priv, setPriv] = useState<PrivateData | null>(null);
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    getPrivateData(currentUser.id)
+      .then(setPriv)
+      .catch((e) => recordError(e, "profile:getPrivateData"));
+  }, [currentUser?.id]);
 
   // Cargar movimientos y saldo del portero
   useEffect(() => {
@@ -118,28 +130,11 @@ export default function ProfileScreen() {
     if (!currentUser) return;
     setUploading(true);
     try {
-      const { auth } = await import("../../lib/firebase");
-      const idToken = await auth.currentUser!.getIdToken();
-      const bucket  = "keepersapp-6b982.firebasestorage.app";
-      const path    = `profiles/${currentUser.id}.jpg`;
-      const encoded = encodeURIComponent(path);
-      const url     = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encoded}?uploadType=media`;
-
-      const binary = atob(base64);
-      const bytes  = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "image/jpeg", "Authorization": `Bearer ${idToken}` },
-        body: bytes,
-      });
-      if (!res.ok) throw new Error(`Storage error ${res.status}`);
-      const data     = await res.json();
-      const photoURL = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encoded}?alt=media&token=${data.downloadTokens}`;
+      const photoURL = await uploadBase64(`profiles/${currentUser.id}.jpg`, base64, "image/jpeg");
       await updateDoc(doc(db, "users", currentUser.id), { photoURL });
       Alert.alert("✅", "Foto actualizada");
     } catch (e: any) {
+      recordError(e, "profile:uploadPhoto");
       Alert.alert("Error", e.message || "No se pudo actualizar la foto");
     } finally {
       setUploading(false);
@@ -285,8 +280,8 @@ export default function ProfileScreen() {
               {[
                 ["📧 Email",    currentUser.email],
                 ["📱 Teléfono", currentUser.telefono || "—"],
-                ["🏦 Banco",    currentUser.banco    || "—"],
-                ["💳 Cuenta",   currentUser.numCuenta ? `****${currentUser.numCuenta.slice(-4)}` : "—"],
+                ["🏦 Banco",    priv?.banco || "—"],
+                ["💳 Cuenta",   priv?.numCuenta ? `****${priv.numCuenta.slice(-4)}` : "—"],
               ].map(([k,v]) => (
                 <View key={k} style={styles.infoRow}>
                   <Text style={styles.infoKey}>{k}</Text>

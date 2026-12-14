@@ -72,7 +72,10 @@
         {
           "locationWhenInUsePermission": "Keepers necesita tu ubicación para el seguimiento en tiempo real del portero."
         }
-      ]
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/app-check",
+      "@react-native-firebase/crashlytics"
     ],
     "extra": {
       "eas": {

@@ -243,3 +243,33 @@ npm run check        # TypeScript + ESLint
 npm run test:rules   # requiere Java 11+
 npx expo export --platform android   # bundle JS
 ```
+
+## 8. Fase 2 · Dinero en el servidor (C2, C3, C4, C5, A3)
+
+Estado: **implementado y probado en emuladores; nada desplegado.**
+
+| Hallazgo | Estado |
+|---|---|
+| C2 Reglas permisivas | ✅ El cliente ya no puede escribir `saldo`, `role`, `registrationStatus`, `registrationNote`, `rating`, `reviews`, `adminNotification` (solo marcar `readAt`) ni `walletMovements`. Los campos de dinero/estado del servicio solo los cambian las funciones. |
+| C3 Dinero en el cliente | ✅ Cloud Functions con `runTransaction`: `completeService` (comisión 15 %), `cancelService` (penalidad 15 % al portero confirmado), `reviewRecarga` (solo admin), `reviewRegistration` (solo admin). Cada una escribe su `walletMovement` en la misma transacción. |
+| A3 Ofertas no atómicas | ✅ `submitOffer` y `acceptOffer` son transaccionales; `submitOffer` valida en el servidor el bloqueo por deuda (`saldo < -5000`). |
+| C4 Push desde el cliente | ✅ Los envía el servidor (`functions/src/push.ts` y los triggers `onServiceCreated`/`onServiceUpdated`). El cliente ya no lee `pushToken` ajenos ni llama a `exp.host`. |
+| C5 Datos sensibles públicos | ✅ en código: `cedula`, `cedulaURL`, `banco`, `numCuenta`, `tipoCuenta` van a `users/{uid}/private/datos` (solo dueño y admin). Migración en `functions/scripts/migrate-private-data.js`, que **solo corre contra el emulador** (proyecto `demo-*`). |
+| App Check / Crashlytics | ✅ `@react-native-firebase/app-check` (Play Integrity; debug en desarrollo) conectado al SDK JS con `CustomProvider` y enviado en las subidas REST a Storage; Crashlytics con `ErrorBoundary` global y `recordError` en servicios. No funcionan en Expo Go (se desactivan solos): requieren un build de desarrollo. |
+
+Pruebas: `npm run test:rules` (53) y `npm run test:functions` (30, incluye 7 de concurrencia:
+recarga + comisión simultáneas, 5 comisiones en paralelo, doble aprobación de una recarga, doble
+completado, completar vs cancelar, 3 ofertas a la vez, doble aceptación).
+
+### Orden de despliegue (cada paso requiere aprobación explícita)
+
+1. Activar el plan **Blaze** (requisito de Cloud Functions).
+2. `firebase deploy --only functions,firestore:indexes` — **antes** que las reglas.
+3. Publicar en Play una versión de la app que use las funciones (la versión anterior deja de poder
+   cobrar/cancelar con las reglas nuevas).
+4. `firebase deploy --only firestore:rules,storage`.
+5. Migrar datos privados (cambiar a propósito la protección del script, tras respaldo con
+   `gcloud firestore export`).
+6. Registrar el SHA‑256 de la firma de Play para Play Integrity, activar App Check en la consola y
+   luego `ENFORCE_APP_CHECK=true` en las funciones.
+7. Opcional: `EXPO_ACCESS_TOKEN` como secreto para la seguridad mejorada de Expo Push.

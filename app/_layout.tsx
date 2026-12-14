@@ -1,6 +1,11 @@
 // app/_layout.tsx
 import { useEffect, useRef } from "react";
 import * as Notifications from "expo-notifications";
+import { ErrorBoundaryProps, Stack, useRouter, useSegments } from "expo-router";
+import { useAppStore } from "../store/appStore";
+import { View, ActivityIndicator, Text, TouchableOpacity } from "react-native";
+import { useNotifications } from "../hooks/useNotifications";
+import { recordError } from "../lib/telemetry";
 
 // Mostrar notificaciones aunque la app esté abierta
 Notifications.setNotificationHandler({
@@ -11,17 +16,33 @@ Notifications.setNotificationHandler({
     shouldSetBadge:   true,
   }),
 });
-import { Stack, useRouter, useSegments } from "expo-router";
-import { useAppStore } from "../store/appStore";
-import { View, ActivityIndicator } from "react-native";
 
 const PROTECTED = ["player", "goalkeeper", "profile", "admin", "chat", "map", "rating", "recargar"];
 const AUTH_ONLY = ["", "login", "register"];
+
+// Pantalla de error global (expo-router): registra en Crashlytics y permite reintentar.
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => { recordError(error, "ErrorBoundary"); }, [error]);
+  return (
+    <View style={{ flex: 1, backgroundColor: "#0a0a0f", alignItems: "center", justifyContent: "center", padding: 24 }}>
+      <Text style={{ fontSize: 36, marginBottom: 12 }}>⚠️</Text>
+      <Text style={{ color: "#f0ede8", fontSize: 18, fontWeight: "800", marginBottom: 8 }}>Algo salió mal</Text>
+      <Text style={{ color: "#888", fontSize: 13, textAlign: "center", marginBottom: 20 }}>
+        Ya registramos el error. Intenta de nuevo.
+      </Text>
+      <TouchableOpacity onPress={retry}
+        style={{ backgroundColor: "#00ff87", paddingVertical: 14, paddingHorizontal: 28, borderRadius: 6 }}>
+        <Text style={{ color: "#0a0a0f", fontWeight: "800" }}>Reintentar</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
 
 export default function RootLayout() {
   const router   = useRouter();
   const segments = useSegments();
   const { currentUser, authLoading, initAuth } = useAppStore();
+  useNotifications(); // navegar al tocar una notificación push
   const timer   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(false);
 

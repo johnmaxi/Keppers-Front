@@ -8,6 +8,8 @@ import {
 } from "firebase/auth";
 import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
+import { uploadBase64 } from "../lib/storageRest";
+import { recordError } from "../lib/telemetry";
 
 export interface AppUser {
   id:               string;
@@ -16,16 +18,12 @@ export interface AppUser {
   telefono:         string;
   ciudad:           string;
   role:             "player" | "goalkeeper" | "admin";
-  banco:            string;
-  numCuenta:        string;
-  tipoCuenta:       string;
-  cedula:           string;
   rating:           number;
   reviews:          number;
   disponible:       boolean;
   pushToken:        string | null;
   photoURL:         string | null;
-  cedulaURL:        string | null;
+  saldo?:           number;   // solo lo escriben las Cloud Functions
   // Tallas portero
   tallaGuantes?:     string;
   tallaGuayos?:      string;
@@ -42,32 +40,18 @@ export interface AppUser {
   registrationNote?:   string;
 }
 
-// ── Subir archivo a Firebase Storage via REST API ─────────────────────────────
-async function uploadToStorage(
-  base64: string,
-  mimeType: string,
-  path: string,
-  idToken: string,
-): Promise<string> {
-  const bucket  = "keepersapp-6b982.firebasestorage.app";
-  const encoded = encodeURIComponent(path);
-  const url     = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encoded}?uploadType=media`;
+// ── Datos sensibles: users/{uid}/private/datos (solo dueño y admin) ──────────
+export interface PrivateData {
+  cedula?:     string;
+  cedulaURL?:  string | null;
+  banco?:      string;
+  numCuenta?:  string;
+  tipoCuenta?: string;
+}
 
-  const binary = atob(base64);
-  const bytes  = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-
-  const res = await fetch(url, {
-    method:  "POST",
-    headers: { "Content-Type": mimeType, "Authorization": `Bearer ${idToken}` },
-    body:    bytes,
-  });
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Storage error ${res.status}: ${errText}`);
-  }
-  const data = await res.json();
-  return `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encoded}?alt=media&token=${data.downloadTokens}`;
+export async function getPrivateData(uid: string): Promise<PrivateData | null> {
+  const snap = await getDoc(doc(db, "users", uid, "private", "datos"));
+  return snap.exists() ? (snap.data() as PrivateData) : null;
 }
 
 // ── Registro ──────────────────────────────────────────────────────────────────
@@ -75,21 +59,15 @@ export async function registerUser(form: any): Promise<AppUser> {
   const cred = await createUserWithEmailAndPassword(auth, form.email, form.password);
   const uid  = cred.user.uid;
 
-  // Obtener token para Storage
-  const idToken = await cred.user.getIdToken();
-
   let photoURL:  string | null = null;
   let cedulaURL: string | null = null;
 
   // Subir foto de perfil
   if (form.photoBase64) {
     try {
-      photoURL = await uploadToStorage(
-        form.photoBase64, "image/jpeg",
-        `profiles/${uid}.jpg`, idToken,
-      );
+      photoURL = await uploadBase64(`profiles/${uid}.jpg`, form.photoBase64, "image/jpeg");
     } catch (e) {
-      console.warn("No se pudo subir la foto de perfil:", e);
+      recordError(e, "register:photo");
     }
   }
 
@@ -98,15 +76,13 @@ export async function registerUser(form: any): Promise<AppUser> {
     const ext  = form.cedulaFileName?.endsWith(".pdf") ? "pdf" : "jpg";
     const mime = ext === "pdf" ? "application/pdf" : "image/jpeg";
     try {
-      cedulaURL = await uploadToStorage(
-        form.cedulaBase64, mime,
-        `cedulas/${uid}.${ext}`, idToken,
-      );
+      cedulaURL = await uploadBase64(`cedulas/${uid}.${ext}`, form.cedulaBase64, mime);
     } catch (e) {
-      console.warn("No se pudo subir la cédula:", e);
+      recordError(e, "register:cedula");
     }
   }
 
+  // Perfil público: sin cédula ni datos bancarios.
   const user: AppUser = {
     id:               uid,
     nombre:           form.nombre,
@@ -114,16 +90,11 @@ export async function registerUser(form: any): Promise<AppUser> {
     telefono:         form.telefono,
     ciudad:           form.ciudad,
     role:             form.role,
-    banco:            form.banco || "",
-    numCuenta:        form.numCuenta || "",
-    tipoCuenta:       form.tipoCuenta || "Ahorros",
-    cedula:           form.cedula || "",
     rating:           5,
     reviews:          0,
     disponible:       true,
     pushToken:        null,
     photoURL,
-    cedulaURL,
     // Tallas
     tallaGuantes:      form.tallaGuantes || "",
     tallaGuayos:       form.role === "goalkeeper" ? form.tallaGuayos : form.tallaGuayosJ || "",
@@ -133,7 +104,18 @@ export async function registerUser(form: any): Promise<AppUser> {
     registrationStatus: form.role === "goalkeeper" ? "pending" : "approved",
   };
 
-  await setDoc(doc(db, "users", uid), { ...user, createdAt: serverTimestamp() });
+  const { id: _id, ...publicProfile } = user;
+  await setDoc(doc(db, "users", uid), { ...publicProfile, createdAt: serverTimestamp() });
+
+  // Datos sensibles en el documento privado.
+  const priv: PrivateData = {
+    banco:      form.banco || "",
+    numCuenta:  form.numCuenta || "",
+    tipoCuenta: form.tipoCuenta || "Ahorros",
+    cedula:     form.cedula || "",
+    cedulaURL,
+  };
+  await setDoc(doc(db, "users", uid, "private", "datos"), priv);
   return user;
 }
 
