@@ -20,7 +20,7 @@ se haga admin, se suba el saldo o lea los chats, la ubicación GPS y la cédula 
 | Bundle Android (`expo export`) | ✅ compila | ✅ compila |
 | TypeScript (`tsc --noEmit`) | ❌ 3 errores | ✅ 0 errores |
 | ESLint (`expo lint`) | ❌ 6 errores, 25 avisos | ✅ 0 errores, 25 avisos |
-| Reglas Firebase versionadas | ❌ no existen | ✅ propuestas + 30 pruebas en emulador (30/30) |
+| Reglas Firebase versionadas | ❌ no existen | ✅ propuestas + 45 pruebas en emulador (Firestore y Storage, 45/45) |
 | Pruebas automáticas | ❌ ninguna | 🟡 solo reglas de Firestore |
 | CI | ❌ no hay | ✅ GitHub Actions (typecheck + lint + reglas) |
 | Secretos en el repo | ❌ clave Admin SDK en el historial | ❌ **requiere acción tuya (ver C1)** |
@@ -115,8 +115,8 @@ crear un perfil público mínimo y servir la cédula al admin mediante URL firma
 | A2 | Alta | `startListening()` cancelaba **todos** los listeners, incluidos `onAuthStateChanged` y el del perfil. Después del primer login, el saldo y la aprobación dejaban de actualizarse en vivo, el cierre o la expiración de sesión no se detectaban y los chats abiertos dejaban de recibir mensajes. | ✅ Corregido: listeners separados por tipo |
 | A3 | Alta | Las ofertas se guardan en un array dentro del servicio mediante lectura → modificación → escritura. Si dos porteros ofertan a la vez, una oferta se pierde. La aceptación tampoco es atómica. | ⏳ Plan F1: subcolección `services/{id}/offers` o `runTransaction` |
 | A4 | Alta | Al ofertar se enviaban **dos** push (desde el store y desde la pantalla). `startService` hacía un `fetch` con `to: ""`. `sendOffer` no esperaba la escritura y mostraba "✅ Oferta enviada" aunque fallara. | ✅ Corregido |
-| A5 | Alta | Las calificaciones nunca actualizan `rating` ni `reviews` del usuario, así que todos muestran ⭐5 para siempre. `rating/index.tsx` no espera la escritura. | ⏳ Plan F1 (Function `onRating`) |
-| A6 | Alta | La pestaña **Explorar** muestra 5 porteros **ficticios** (`GKS` en `components/constants.ts`) con calificaciones inventadas y ciudades donde no operan (Bogotá, Cali…). Es engañoso para el usuario y un riesgo de rechazo por la política de comportamiento engañoso de Play. | ⏳ Bloqueante. Reemplazar por una consulta real o quitar la pestaña |
+| A5 | Alta | Las calificaciones nunca actualizan `rating` ni `reviews` del usuario, así que todos muestran ⭐5 para siempre. `rating/index.tsx` no espera la escritura. | ✅ Promedio real con agregación `average/count` de Firestore (`services/ratingService.ts`); la pantalla espera la escritura; reglas: 1–5, una vez, solo si está completado |
+| A6 | Alta | La pestaña **Explorar** muestra 5 porteros **ficticios** (`GKS` en `components/constants.ts`) con calificaciones inventadas y ciudades donde no operan (Bogotá, Cali…). Es engañoso para el usuario y un riesgo de rechazo por la política de comportamiento engañoso de Play. | ✅ Explorar muestra porteros reales aprobados (`components/GoalkeeperList.tsx`), con estados vacío y de error |
 | A7 | Media | Los taps sobre notificaciones no navegan: el hook `useNotifications` existe pero no se usa. Hay dos implementaciones de registro de push y una escribe `pushTokenDebug` en Firestore en cada paso. | ⏳ Plan F1 |
 | A8 | Media | `getDoc` sin `catch` en `map/` y `chat/`: si la red falla, la pantalla se queda cargando para siempre. El mapa centra en Bogotá aunque la app solo opera en Medellín. | ⏳ Plan F1 |
 | A9 | Media | La subida a Storage por REST está duplicada en 4 sitios. `storageService.ts` apunta a otro bucket (`appspot.com`) y es código muerto. Se suben imágenes en base64 en memoria, con riesgo de OOM en Android de gama baja. | ⏳ Plan F1: un solo módulo con `uploadBytes` |
@@ -181,10 +181,12 @@ alertas de éxito que no esperan la escritura. Recomendaciones:
    de terceros.
 2. Ofertas en la subcolección `services/{id}/offers` (A3).
 3. Datos sensibles en `users/{uid}/private` (C5).
-4. Quitar los porteros ficticios de Explorar (A6), o mostrar porteros reales aprobados y
-   disponibles.
-5. **Eliminación de cuenta** dentro de la app y desde una URL web. Es un **requisito obligatorio de
-   Google Play** y hoy no existe.
+4. ✅ Porteros ficticios eliminados de Explorar (A6). Desplegar `firestore.indexes.json`: el
+   promedio de calificaciones necesita los índices `(confirmedGkId, gkRatingGiven)` y
+   `(playerId, playerRatingGiven)`. Mientras no existan, la app muestra "—".
+5. ✅ **Eliminación de cuenta** dentro de la app (Perfil → Zona de peligro) y página web
+   `docs/eliminar-cuenta.html`. Falta reemplazar `{{CORREO_CONTACTO}}`, publicar la página
+   (por ejemplo con GitHub Pages) y registrar su URL en Play Console.
 6. Crashlytics o Sentry, Error Boundary y manejo de errores (sección 4). Unificar el registro de
    push y la navegación al tocar una notificación (A7).
 7. Firebase **App Check** (Play Integrity) para Firestore y Storage.

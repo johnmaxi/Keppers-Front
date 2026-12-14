@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eliminar tu cuenta de Keepers</title>
+  <meta name="description" content="Cómo solicitar la eliminación de tu cuenta y tus datos de la app Keepers.">
+  <style>
+    :root { --bg:#0a0a0f; --card:#13131c; --line:#1e1e2a; --text:#f0ede8; --muted:#9a9aa5; --green:#00ff87; --red:#ff4757; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+    main { max-width:720px; margin:0 auto; padding:40px 20px 60px; }
+    h1 { font-size:28px; margin:0 0 6px; }
+    h2 { font-size:19px; margin:32px 0 10px; }
+    p, li { color:var(--muted); }
+    strong { color:var(--text); }
+    .brand { color:var(--green); font-weight:800; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin:14px 0; }
+    .card.del { border-color:rgba(255,71,87,.35); }
+    .card.keep { border-color:rgba(0,255,135,.3); }
+    ol, ul { padding-left:22px; }
+    code { background:#1a1a24; padding:2px 6px; border-radius:4px; color:var(--text); }
+    a { color:var(--green); }
+    footer { margin-top:40px; font-size:13px; color:#666; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Eliminar tu cuenta de <span class="brand">Keepers</span></h1>
+  <p>Keepers es una app de Android (<code>com.keepers.app</code>), desarrollada por AreloTech, para reservar porteros de fútbol.
+    En esta página te explicamos cómo eliminar tu cuenta y tus datos, qué datos se borran y cuáles se conservan.</p>
+
+  <h2>Opción 1 · Desde la app</h2>
+  <div class="card">
+    <ol>
+      <li>Abre Keepers e inicia sesión.</li>
+      <li>Toca tu foto o tu inicial (arriba a la derecha) para abrir tu <strong>Perfil</strong>.</li>
+      <li>Baja hasta <strong>Zona de peligro</strong> y toca <strong>Eliminar mi cuenta</strong>.</li>
+      <li>Revisa los avisos y confirma con tu contraseña.</li>
+    </ol>
+    <p>Si tienes un servicio confirmado o en progreso, primero debes finalizarlo o cancelarlo.</p>
+  </div>
+
+  <h2>Opción 2 · Sin la app</h2>
+  <div class="card">
+    <p>Si ya desinstalaste la app o no puedes iniciar sesión, escríbenos a
+      <a href="mailto:{{CORREO_CONTACTO}}?subject=Eliminar%20cuenta%20Keepers"><strong>{{CORREO_CONTACTO}}</strong></a>
+      desde el correo con el que te registraste. Usa el asunto <code>Eliminar cuenta Keepers</code> e incluye:</p>
+    <ul>
+      <li>tu nombre completo;</li>
+      <li>el correo con el que te registraste;</li>
+      <li>tu número de teléfono registrado.</li>
+    </ul>
+    <p>Verificaremos que la solicitud la hiciste tú y eliminaremos tu cuenta en un plazo máximo de
+      <strong>15 días hábiles</strong>. Te confirmaremos por correo cuando esté hecho.</p>
+  </div>
+
+  <h2>Qué se elimina</h2>
+  <div class="card del">
+    <ul>
+      <li>Tu cuenta de acceso (correo y contraseña).</li>
+      <li>Tu perfil: nombre, teléfono, ciudad, número de cédula, banco, número y tipo de cuenta, tallas y token de notificaciones.</li>
+      <li>Tus archivos: foto de perfil, imagen o PDF de tu cédula y comprobantes de recarga.</li>
+      <li>Las solicitudes que publicaste y que ningún portero tomó se cancelan.</li>
+    </ul>
+  </div>
+
+  <h2>Qué se conserva y por qué</h2>
+  <div class="card keep">
+    <ul>
+      <li><strong>Historial de servicios</strong> (fecha, cancha, valor, calificaciones y el nombre que aparecía en el servicio).
+        Se conserva porque también forma parte del historial de la otra persona del servicio y sirve para atender reclamos.</li>
+      <li><strong>Mensajes de chat y el último registro de ubicación compartido</strong> en esos servicios, por la misma razón.</li>
+      <li><strong>Solicitudes de recarga y movimientos de saldo</strong>, como soporte contable. Si tenías una deuda pendiente, eliminar la cuenta no la cancela.</li>
+    </ul>
+    <p>Estos registros se conservan durante el tiempo que exige la ley o que sea necesario para resolver reclamos. Después se eliminan.</p>
+  </div>
+
+  <h2>Tus derechos</h2>
+  <p>De acuerdo con la Ley 1581 de 2012 (Habeas Data), puedes conocer, actualizar, rectificar y solicitar la supresión de tus datos personales.
+    Escríbenos a <a href="mailto:{{CORREO_CONTACTO}}">{{CORREO_CONTACTO}}</a> para cualquier consulta.</p>
+
+  <footer>Keepers · AreloTech · Última actualización: diciembre de 2026</footer>
+</main>
+</body>
+</html>

@@ -11,6 +11,8 @@ import { doc, updateDoc } from "firebase/firestore";
 import { db } from "../../lib/firebase";
 import { useAppStore } from "../../store/appStore";
 import { listenMovements } from "../../services/walletService";
+import { useRatingSummary } from "../../services/ratingService";
+import DeleteAccountSection from "../../components/DeleteAccountSection";
 
 const STATUS_LABEL: Record<string, string> = {
   pending:  "⏳ Pendiente de aprobación",
@@ -31,6 +33,9 @@ export default function ProfileScreen() {
   const [notification, setNotification] = useState<any>(null);
   const [movements,    setMovements]    = useState<any[]>([]);
   const [saldo,        setSaldo]        = useState<number>(0);
+  const ratingRole = currentUser?.role === "goalkeeper" || currentUser?.role === "player"
+    ? currentUser.role : undefined;
+  const { label: ratingLabel } = useRatingSummary(currentUser?.id, ratingRole);
 
   // Cargar movimientos y saldo del portero
   useEffect(() => {
@@ -265,7 +270,7 @@ export default function ProfileScreen() {
                 <Text style={styles.statLabel}>{isGK ? "Ganado" : "Total pagado"}</Text>
               </View>
               <View style={styles.statCard}>
-                <Text style={[styles.statVal, { color: "#ffa500" }]}>⭐ {currentUser.rating || 5}</Text>
+                <Text style={[styles.statVal, { color: "#ffa500" }]}>⭐ {ratingLabel}</Text>
                 <Text style={styles.statLabel}>Rating</Text>
               </View>
               <View style={styles.statCard}>
@@ -316,6 +321,8 @@ export default function ProfileScreen() {
                 )}
               </View>
             </View>
+
+            <DeleteAccountSection userId={currentUser.id} />
           </View>
         )}
 

@@ -9,7 +9,8 @@ const MEDIOS_PAGO_LOCAL = ["Efectivo", "Nequi"];
 import { StatusBar } from "expo-status-bar";
 import { useAppStore } from "../../store/appStore";
 import { showLocalNotification } from "../../services/notificationService";
-import { CIUDADES, BARRIOS, CANCHAS_POR_BARRIO, MEDIOS_PAGO, BASE, GKS } from "../../components/constants";
+import { CIUDADES, BARRIOS, CANCHAS_POR_BARRIO, MEDIOS_PAGO, BASE } from "../../components/constants";
+import GoalkeeperList from "../../components/GoalkeeperList";
 
 // ── Estilos compartidos (usados en subcomponentes) ────────────────────────────
 const shared = {
@@ -450,30 +451,7 @@ export default function PlayerDashboard() {
                 ))}
               </View>
             )}
-            {GKS.filter((gk) => !filterCity || gk.ciudad === filterCity).map((gk) => (
-              <View key={gk.id} style={styles.card}>
-                <View style={styles.gkRow}>
-                  <View style={styles.gkAvatar}><Text style={styles.gkAvatarText}>{gk.foto}</Text></View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.gkName}>{gk.nombre}</Text>
-                    <Text style={styles.gkCity}>📍 {gk.ciudad}</Text>
-                  </View>
-                  <View style={[styles.availBadge, { backgroundColor: gk.disponible ? "rgba(0,255,135,.1)" : "rgba(255,71,87,.1)" }]}>
-                    <Text style={[styles.availText, { color: gk.disponible ? "#00ff87" : "#ff4757" }]}>
-                      {gk.disponible ? "Disponible" : "Ocupado"}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.gkDesc}>{gk.descripcion}</Text>
-                <View style={styles.gkFooter}>
-                  <Text style={styles.gkRating}>⭐ {gk.rating} ({gk.reviews})</Text>
-                  <Text style={styles.gkPrice}>${gk.tarifa.toLocaleString()}<Text style={styles.gkPriceSub}>/hr</Text></Text>
-                </View>
-                <TouchableOpacity style={styles.btnPrimary} onPress={() => setTab("create")}>
-                  <Text style={styles.btnPrimaryText}>Solicitar portero</Text>
-                </TouchableOpacity>
-              </View>
-            ))}
+            <GoalkeeperList city={filterCity} onRequest={() => setTab("create")} />
           </View>
         )}
 

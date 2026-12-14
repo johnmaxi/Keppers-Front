@@ -31,6 +31,15 @@ service cloud.firestore {
     }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function svc(id) { return get(/databases/$(database)/documents/services/$(id)).data; }
+    // Calificación: entero 1–5, una sola vez y solo con el servicio completado.
+    function validRatingChange(field) {
+      return !changed().hasAny([field])
+        || (request.resource.data[field] is int
+            && request.resource.data[field] >= 1
+            && request.resource.data[field] <= 5
+            && resource.data.get(field, null) == null
+            && request.resource.data.status == 'completed');
+    }
     function isParticipant(id) {
       return signedIn()
         && exists(/databases/$(database)/documents/services/$(id))
@@ -60,7 +69,8 @@ service cloud.firestore {
                 || request.resource.data.saldo is number
                    && request.resource.data.saldo < resource.data.get('saldo', 0)));
 
-      allow delete: if isAdmin();
+      // El dueño puede eliminar su cuenta (requisito de Google Play).
+      allow delete: if isAdmin() || (signedIn() && uid() == userId);
     }
 
     // ── services ───────────────────────────────────────────────────────────
@@ -78,13 +88,16 @@ service cloud.firestore {
       allow update: if isAdmin()
         // Dueño (jugador): no puede reasignar el servicio a otro jugador.
         || (resource.data.playerId == uid()
-            && !changed().hasAny(['playerId', 'createdAt']))
+            && !changed().hasAny(['playerId', 'createdAt', 'playerRatingGiven',
+                                  'playerRatingComment', 'playerRatingTags'])
+            && validRatingChange('gkRatingGiven'))
         // Portero confirmado: avanzar estado, confirmar pago y calificar.
         || (resource.data.confirmedGkId == uid()
             && changed().hasOnly(['status', 'startedAt', 'completedAt',
                                   'gkPaymentConfirmed', 'playerRatingGiven',
                                   'playerRatingComment', 'playerRatingTags'])
-            && request.resource.data.status in ['in_progress', 'completed', 'cancelled'])
+            && request.resource.data.status in ['in_progress', 'completed', 'cancelled']
+            && validRatingChange('playerRatingGiven'))
         // Cualquier portero aprobado: ofertar mientras está publicado.
         || (isApprovedGK()
             && resource.data.status == 'pending'

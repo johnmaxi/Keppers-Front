@@ -179,11 +179,3 @@ export const CANCHAS: Record<string, string[]> = {
     "Otra",
   ],
 };
-
-export const GKS = [
-  { id:"1", nombre:"Carlos Mosquera", ciudad:"Bogotá",    foto:"CM", disponible:true,  rating:4.8, reviews:34, tarifa:45000, descripcion:"Portero profesional con 6 años de experiencia en ligas locales." },
-  { id:"2", nombre:"Andrés Herrera",  ciudad:"Medellín",  foto:"AH", disponible:true,  rating:4.6, reviews:21, tarifa:38000, descripcion:"Ágil y de alto rendimiento, gran comunicación con la defensa." },
-  { id:"3", nombre:"Diego Vargas",    ciudad:"Cali",      foto:"DV", disponible:false, rating:4.9, reviews:47, tarifa:50000, descripcion:"Reflejos rápidos, experiencia en torneos regionales." },
-  { id:"4", nombre:"Luis Patiño",     ciudad:"Bogotá",    foto:"LP", disponible:true,  rating:4.7, reviews:18, tarifa:42000, descripcion:"Especialista en fútbol 5 y 7. Puntual y profesional." },
-  { id:"5", nombre:"Julián Ríos",     ciudad:"Barranquilla", foto:"JR", disponible:true, rating:4.5, reviews:12, tarifa:35000, descripcion:"Buen manejo de balón, salidas seguras." },
-];

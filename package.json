@@ -9,7 +9,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-keepers \"node --test tests/rules/firestore.rules.test.mjs\"",
+    "test:rules": "firebase emulators:exec --only firestore,storage --project demo-keepers \"node --test --test-concurrency=1 tests/rules/firestore.rules.test.mjs tests/rules/storage.rules.test.mjs\"",
     "check": "npm run typecheck && npm run lint"
   },
   "dependencies": {

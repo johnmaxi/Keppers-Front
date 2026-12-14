@@ -8,6 +8,7 @@ service firebase.storage {
     function signedIn() { return request.auth != null; }
     function isAdmin() {
       return signedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
         && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
     function isImage() { return request.resource.contentType.matches('image/.*'); }
@@ -18,6 +19,7 @@ service firebase.storage {
     match /profiles/{file} {
       allow read: if signedIn();
       allow write: if signedIn() && file == request.auth.uid + '.jpg' && isImage() && maxMB(5);
+      allow delete: if isAdmin() || (signedIn() && file == request.auth.uid + '.jpg');
     }
 
     // Cédula: dato sensible. Solo el dueño la sube y solo admin/dueño la leen.
@@ -25,6 +27,7 @@ service firebase.storage {
       allow read: if isAdmin() || (signedIn() && file.matches(request.auth.uid + '[.](jpg|pdf)'));
       allow write: if signedIn() && file.matches(request.auth.uid + '[.](jpg|pdf)')
         && (isImage() || isPdf()) && maxMB(10);
+      allow delete: if isAdmin() || (signedIn() && file.matches(request.auth.uid + '[.](jpg|pdf)'));
     }
 
     // Comprobantes de recarga: dueño sube, admin y dueño leen.
@@ -32,6 +35,7 @@ service firebase.storage {
       allow read: if isAdmin() || (signedIn() && file.matches(request.auth.uid + '_.*'));
       allow create: if signedIn() && file.matches(request.auth.uid + '_[0-9]+[.]jpg')
         && isImage() && maxMB(10);
+      allow delete: if isAdmin() || (signedIn() && file.matches(request.auth.uid + '_[0-9]+[.]jpg'));
     }
 
     match /{allPaths=**} {

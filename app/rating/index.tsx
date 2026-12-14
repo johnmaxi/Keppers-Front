@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   ScrollView,
   StyleSheet,
@@ -49,29 +50,51 @@ export default function RatingScreen() {
   const [comment, setComment] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const toggleTag = (t: string) =>
     setSelected((s) => (s.includes(t) ? s.filter((x) => x !== t) : [...s, t]));
 
-  const submit = () => {
+  const submit = async () => {
+    if (saving) return;
     if (stars === 0) {
       Alert.alert("Error", "Selecciona al menos una estrella");
       return;
     }
-    if (isPlayer) {
-      updateService(svcId, {
-        gkRatingGiven: stars,
-        gkRatingComment: comment,
-        gkRatingTags: selected,
-      } as any);
-    } else {
-      updateService(svcId, {
-        playerRatingGiven: stars,
-        playerRatingComment: comment,
-        playerRatingTags: selected,
-      } as any);
+    if (!svcId || !svc) {
+      Alert.alert("Error", "No encontramos este servicio. Vuelve a intentarlo desde tu lista.");
+      return;
     }
-    setSubmitted(true);
+    if (svc.status !== "completed") {
+      Alert.alert("Aún no", "Solo puedes calificar un servicio completado.");
+      return;
+    }
+    setSaving(true);
+    try {
+      if (isPlayer) {
+        await updateService(svcId, {
+          gkRatingGiven: stars,
+          gkRatingComment: comment.trim(),
+          gkRatingTags: selected,
+        } as any);
+      } else {
+        await updateService(svcId, {
+          playerRatingGiven: stars,
+          playerRatingComment: comment.trim(),
+          playerRatingTags: selected,
+        } as any);
+      }
+      setSubmitted(true);
+    } catch (e: any) {
+      const msg = e?.code === "permission-denied"
+        ? "No se pudo guardar: este servicio ya fue calificado o no está completado."
+        : e?.code === "unavailable"
+          ? "Sin conexión. Revisa tu internet e inténtalo de nuevo."
+          : e?.message || "No se pudo guardar la calificación.";
+      Alert.alert("Error", msg);
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (alreadyRated || submitted) {
@@ -227,10 +250,13 @@ export default function RatingScreen() {
 
       {/* Botón */}
       <TouchableOpacity
-        style={[styles.btnPrimary, stars === 0 && styles.btnDisabled]}
+        style={[styles.btnPrimary, (stars === 0 || saving) && styles.btnDisabled]}
         onPress={submit}
+        disabled={saving}
       >
-        <Text style={styles.btnPrimaryText}>Enviar calificación</Text>
+        {saving
+          ? <ActivityIndicator color="#0a0a0f" />
+          : <Text style={styles.btnPrimaryText}>Enviar calificación</Text>}
       </TouchableOpacity>
 
       <TouchableOpacity style={styles.skipBtn} onPress={() => router.back()}>

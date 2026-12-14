@@ -6,7 +6,7 @@ import {
   assertFails, assertSucceeds, initializeTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
-  addDoc, collection, doc, getDoc, setDoc, updateDoc,
+  addDoc, collection, deleteDoc, doc, getDoc, setDoc, updateDoc,
 } from "firebase/firestore";
 
 let env;
@@ -82,6 +82,12 @@ describe("users", () => {
   test("admin aprueba portero", async () => {
     await assertSucceeds(updateDoc(doc(as("a1"), "users/g1"), { registrationStatus: "approved", saldo: 50000 }));
   });
+  test("usuario elimina su propia cuenta", async () => {
+    await assertSucceeds(deleteDoc(doc(as("p1"), "users/p1")));
+  });
+  test("usuario no elimina la cuenta de otro", async () => {
+    await assertFails(deleteDoc(doc(as("p1"), "users/g1")));
+  });
   test("anónimo no lee usuarios", async () => {
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), "users/p1")));
   });
@@ -112,6 +118,39 @@ describe("services", () => {
   test("otro jugador no edita servicio ajeno", async () => {
     await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "users/p2"), player));
     await assertFails(updateDoc(doc(as("p2"), "services/s1"), { status: "cancelled" }));
+  });
+});
+
+describe("calificaciones", () => {
+  const seedCompleted = () => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(doc(ctx.firestore(), "services/s3"),
+      { ...pendingSvc, status: "completed", confirmedGkId: "g1", gkRatingGiven: null, playerRatingGiven: null }));
+
+  test("jugador califica al portero 1–5 en servicio completado", async () => {
+    await seedCompleted();
+    await assertSucceeds(updateDoc(doc(as("p1"), "services/s3"), { gkRatingGiven: 4, gkRatingComment: "ok" }));
+  });
+  test("calificación fuera de rango rechazada", async () => {
+    await seedCompleted();
+    await assertFails(updateDoc(doc(as("p1"), "services/s3"), { gkRatingGiven: 50 }));
+    await assertFails(updateDoc(doc(as("p1"), "services/s3"), { gkRatingGiven: 0 }));
+  });
+  test("no se puede calificar dos veces", async () => {
+    await seedCompleted();
+    await assertSucceeds(updateDoc(doc(as("p1"), "services/s3"), { gkRatingGiven: 5 }));
+    await assertFails(updateDoc(doc(as("p1"), "services/s3"), { gkRatingGiven: 1 }));
+  });
+  test("no se califica un servicio no completado", async () => {
+    await assertFails(updateDoc(doc(as("p1"), "services/s2"), { gkRatingGiven: 5 }));
+  });
+  test("jugador no se califica a sí mismo", async () => {
+    await seedCompleted();
+    await assertFails(updateDoc(doc(as("p1"), "services/s3"), { playerRatingGiven: 5 }));
+  });
+  test("portero califica al jugador una vez", async () => {
+    await seedCompleted();
+    await assertSucceeds(updateDoc(doc(as("g1"), "services/s3"), { playerRatingGiven: 3 }));
+    await assertFails(updateDoc(doc(as("g1"), "services/s3"), { playerRatingGiven: 5 }));
   });
 });
 
