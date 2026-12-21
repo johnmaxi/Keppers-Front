@@ -15,9 +15,10 @@ Cuando usas Keepers recopilamos:
 - Nombre completo, correo electrónico y número de teléfono
 - Ciudad de residencia
 - Foto de perfil (opcional)
-- Documento de identidad (solo porteros, para verificación)
-- Tallas de ropa y calzado (solo porteros)
+- Documento de identidad y su copia (solo porteros, para verificación)
+- Tallas de ropa y calzado
 - Información bancaria para el pago de comisiones (solo porteros)
+- Comprobantes de pago de recargas de saldo (solo porteros)
 - Ubicación GPS (solo cuando hay un servicio activo y el portero la comparte)
 - Mensajes del chat entre jugador y portero de un servicio
 - Historial de servicios, calificaciones y movimientos de saldo
@@ -37,6 +38,7 @@ No vendemos tu información personal. Tus datos se comparten solo con:
 
 - **El otro usuario** (jugador o portero) del servicio que tienes activo: nombre, foto, calificación y, durante el servicio, ubicación del portero.
 - **Proveedores técnicos** que operan la app: Google Firebase (autenticación, base de datos, almacenamiento y notificaciones), Google Maps (mapas) y Expo (envío de notificaciones push).
+- **El equipo de AreloTech**, que revisa los documentos de los porteros para aprobar su registro.
 
 ## 4. Ubicación
 
@@ -44,7 +46,7 @@ El acceso a tu ubicación es voluntario y solo se usa mientras la app está abie
 
 ## 5. Seguridad
 
-Usamos Firebase (Google), con cifrado en tránsito y en reposo, y reglas de acceso para que cada usuario solo vea la información que le corresponde.
+Usamos Firebase (Google), con cifrado en tránsito y en reposo, y controles de acceso a la base de datos y a los archivos almacenados.
 
 ## 6. Conservación y eliminación
 
@@ -54,7 +56,7 @@ Conservamos tus datos mientras tengas una cuenta activa. Puedes eliminar tu cuen
 - Por correo: **suportkeepers@gmail.com**
 - Página de solicitud: https://johnmaxi.github.io/Keppers-Front/delete-account
 
-Al eliminar tu cuenta borramos tus datos personales. Algunos registros de servicios y movimientos de saldo se conservan de forma anonimizada por obligaciones contables, el tiempo que exija la ley.
+Al eliminar tu cuenta borramos tus datos personales, tu foto, tu documento y tus mensajes de chat. Algunos registros se conservan por obligaciones contables, el tiempo que exija la ley: servicios realizados (sin tu nombre), movimientos de saldo y registros de recargas (monto, fecha, nombre del titular y comprobante de pago).
 
 ## 7. Tus derechos
 
