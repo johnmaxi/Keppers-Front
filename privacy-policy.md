@@ -1,91 +1,69 @@
-# Keepers — Contenido para Play Store
-
+---
+title: Política de Privacidad - Keepers
+permalink: /privacy-policy
 ---
 
-## DESCRIPCIÓN CORTA (80 caracteres máx)
-Reserva porteros de fútbol en Colombia. Ofertas, GPS en vivo y chat.
+# Política de Privacidad — Keepers
 
----
+**Última actualización:** Diciembre 2026
+**Desarrollador:** AreloTech — suportkeepers@gmail.com
 
-## DESCRIPCIÓN LARGA
+## 1. Información que recopilamos
 
-**Keepers** es la primera plataforma colombiana que conecta jugadores de fútbol con porteros profesionales disponibles en su ciudad, de forma rápida, segura y sin complicaciones.
+Cuando usas Keepers recopilamos:
 
-**¿Eres jugador?**
-Publica tu solicitud en segundos. Indica la cancha, fecha, hora y formato de juego. Los porteros de tu ciudad verán tu solicitud y enviarán sus ofertas. Tú eliges al mejor.
-
-**¿Eres portero?**
-Recibe solicitudes en tiempo real. Envía ofertas directas o negocia el precio con contraofertas. Gestiona tus servicios, historial y saldo desde la app.
-
-**¿Por qué Keepers?**
-
-🧤 **Porteros verificados** — Solo porteros aprobados por nuestro equipo pueden ofrecer servicios.
-
-💬 **Chat en tiempo real** — Coordina los detalles directamente con el portero o jugador antes del partido.
-
-📍 **GPS en vivo** — Sigue la ubicación del portero en tiempo real mientras se dirige a la cancha.
-
-🔄 **Sistema de contraofertas** — Negocia el precio hasta llegar a un acuerdo justo para ambas partes.
-
-⭐ **Calificaciones verificadas** — Después de cada servicio, jugadores y porteros se califican mutuamente.
-
-💰 **Pagos flexibles** — Efectivo o Nequi/Bancolombia. Sin intermediarios en el pago.
-
-📱 **Chat y mapa integrados** — Todo en una sola app, sin salir de Keepers.
-
-**Ciudades disponibles:**
-Bogotá, Medellín, Cali, Barranquilla, Cartagena, Cúcuta, Bucaramanga, Pereira, Santa Marta, Ibagué, Manizales, Villavicencio y más.
-
-Keepers es desarrollado por **AreloTech**, empresa colombiana de desarrollo de software enfocada en soluciones para el deporte y el entretenimiento local.
-
----
-
-## POLÍTICA DE PRIVACIDAD
-
-**Política de Privacidad — Keepers**
-*Última actualización: Junio 2026*
-
-**1. Información que recopilamos**
-Keepers recopila la siguiente información cuando utilizas nuestra aplicación:
-- Nombre completo y correo electrónico
-- Número de teléfono
+- Nombre completo, correo electrónico y número de teléfono
 - Ciudad de residencia
 - Foto de perfil (opcional)
-- Documento de identidad (solo para porteros, para verificación)
-- Tallas de ropa y calzado (solo para porteros)
-- Información bancaria para pagos de comisiones (banco, tipo y número de cuenta)
-- Ubicación GPS (solo cuando el servicio está activo y el portero lo autoriza)
-- Historial de servicios y calificaciones
+- Documento de identidad (solo porteros, para verificación)
+- Tallas de ropa y calzado (solo porteros)
+- Información bancaria para el pago de comisiones (solo porteros)
+- Ubicación GPS (solo cuando hay un servicio activo y el portero la comparte)
+- Mensajes del chat entre jugador y portero de un servicio
+- Historial de servicios, calificaciones y movimientos de saldo
+- Token de notificaciones push del dispositivo
 
-**2. Cómo usamos tu información**
-- Para conectar jugadores con porteros disponibles en su ciudad
-- Para verificar la identidad de los porteros
-- Para gestionar pagos de comisiones
-- Para enviarte notificaciones sobre tus servicios
-- Para mejorar la experiencia de la plataforma
+## 2. Cómo usamos tu información
 
-**3. Compartir información**
-No vendemos ni compartimos tu información personal con terceros con fines comerciales. Tu información solo se comparte con el otro usuario (jugador o portero) en el contexto de un servicio activo.
+- Conectar jugadores con porteros disponibles en su ciudad
+- Verificar la identidad de los porteros
+- Gestionar comisiones y recargas de saldo
+- Enviarte notificaciones sobre tus servicios
+- Mejorar la plataforma
 
-**4. Ubicación GPS**
-El acceso a tu ubicación GPS es voluntario y solo se activa cuando el portero decide compartir su ubicación durante un servicio activo. Esta información se elimina automáticamente al finalizar el servicio.
+## 3. Con quién se comparte
 
-**5. Seguridad**
-Utilizamos Firebase (Google) para almacenar los datos de forma segura con encriptación en tránsito y en reposo.
+No vendemos tu información personal. Tus datos se comparten solo con:
 
-**6. Tus derechos**
-Puedes solicitar la eliminación de tu cuenta y datos en cualquier momento escribiendo a soporte@arelotech.com
+- **El otro usuario** (jugador o portero) del servicio que tienes activo: nombre, foto, calificación y, durante el servicio, ubicación del portero.
+- **Proveedores técnicos** que operan la app: Google Firebase (autenticación, base de datos, almacenamiento y notificaciones), Google Maps (mapas) y Expo (envío de notificaciones push).
 
-**7. Contacto**
-AreloTech — soporte@arelotech.com
+## 4. Ubicación
 
----
+El acceso a tu ubicación es voluntario y solo se usa mientras la app está abierta ("mientras se usa la app"). El portero comparte su ubicación únicamente durante un servicio activo, y ese dato se elimina al finalizar el servicio.
 
-## CATEGORÍA SUGERIDA
-Deportes
+## 5. Seguridad
 
-## CLASIFICACIÓN DE CONTENIDO
-Para todos los públicos (Everyone)
+Usamos Firebase (Google), con cifrado en tránsito y en reposo, y reglas de acceso para que cada usuario solo vea la información que le corresponde.
 
-## PALABRAS CLAVE
-portero fútbol Colombia reservar cancha partido fútbol 5 fútbol 7 goalkeeper
+## 6. Conservación y eliminación
+
+Conservamos tus datos mientras tengas una cuenta activa. Puedes eliminar tu cuenta y tus datos personales:
+
+- Desde la app: **Perfil → Eliminar mi cuenta**
+- Por correo: **suportkeepers@gmail.com**
+- Página de solicitud: https://johnmaxi.github.io/Keppers-Front/delete-account
+
+Al eliminar tu cuenta borramos tus datos personales. Algunos registros de servicios y movimientos de saldo se conservan de forma anonimizada por obligaciones contables, el tiempo que exija la ley.
+
+## 7. Tus derechos
+
+Puedes pedir acceso, corrección o eliminación de tus datos en cualquier momento escribiendo a **suportkeepers@gmail.com**.
+
+## 8. Cambios a esta política
+
+Si cambiamos esta política, publicaremos la nueva versión en esta misma página con su fecha de actualización.
+
+## 9. Contacto
+
+AreloTech — **suportkeepers@gmail.com**
